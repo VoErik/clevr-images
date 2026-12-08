@@ -1,5 +1,3 @@
-"""Generate a dataset: plan tasks, run render workers in parallel, merge scene files."""
-
 from __future__ import annotations
 
 import dataclasses

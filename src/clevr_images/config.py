@@ -1,5 +1,3 @@
-"""Dataset configuration files (YAML or JSON)."""
-
 from __future__ import annotations
 
 import copy
@@ -25,23 +23,23 @@ class RenderSettings:
     # auto picks the best GPU backend (OptiX > CUDA > HIP > oneAPI > Metal) and falls back to CPU.
     device: str = "auto"
     samples: int = 64
-    adaptive_threshold: float = 0.02  # 0 disables adaptive sampling
+    adaptive_threshold: float = 0.02 # 0 disables adaptive sampling
     denoise: bool = True
-    denoiser: str = "auto"  # auto | openimagedenoise | optix
+    denoiser: str = "auto" # auto | openimagedenoise | optix
     max_bounces: int = 4
     diffuse_bounces: int = 2
     glossy_bounces: int = 4
-    transmission_bounces: int = 4  # only matters for transmissive (glass-like) materials
+    transmission_bounces: int = 4 # only matters for transmissive (glass-like) materials
     caustics: bool = False
-    color_mode: str = "RGB"  # RGB or RGBA
-    threads: int = 0  # CPU threads per worker, 0 = automatic
-    min_pixels_per_object: int = 200  # visible pixels per object at 480x320 (scaled with resolution)
+    color_mode: str = "RGB" # RGB or RGBA
+    threads: int = 0 # CPU threads per worker, 0 = automatic
+    min_pixels_per_object: int = 200 # visible pixels per object at 480x320 (scaled with resolution)
 
 
 @dataclass
 class SplitSpec:
     name: str
-    images: int  # per class if the config defines classes
+    images: int # per class if the config defines classes
     variants: list[tuple[str, float]]
 
     def variant_for(self, index: int) -> str:
@@ -72,7 +70,7 @@ class DatasetConfig:
     vocab: Vocabulary
     scene: SceneSettings
     render: RenderSettings
-    classes: list[ClassSpec]  # without classes in the config: one unconstrained class
+    classes: list[ClassSpec] # without classes in the config: one unconstrained class
     labeled: bool
     constraints: list[Formula]
     splits: dict[str, SplitSpec]
@@ -97,7 +95,7 @@ def load_config(path: str | Path) -> DatasetConfig:
     if path.suffix in (".yaml", ".yml"):
         try:
             import yaml
-        except ImportError as e:  # pragma: no cover
+        except ImportError as e: # pragma: no cover
             raise SystemExit("YAML configs need PyYAML: pip install pyyaml (or use a .json config)") from e
         data = yaml.safe_load(text)
     else:
@@ -137,7 +135,7 @@ def config_from_data(data: Mapping[str, Any], base_dir: str | Path) -> DatasetCo
         classes.append(ClassSpec(i, name, parse_formula(c["rule"], vocab, f"classes[{i}].rule"), variants))
     labeled = bool(classes)
     if not labeled:
-        classes = [ClassSpec(0, "clevr", TRUE)]  # plain CLEVR: any scene (subject to 'constraints')
+        classes = [ClassSpec(0, "clevr", TRUE)] # plain CLEVR: any scene (subject to 'constraints')
 
     constraints = [parse_formula(f, vocab, f"constraints[{i}]") for i, f in enumerate(raw.get("constraints") or [])]
 

@@ -1,4 +1,4 @@
-"""Instance masks as COCO compressed RLE, in pure numpy (no pycocotools needed)."""
+"""Instance masks as COCO compressed RLE, pure numpy."""
 
 from __future__ import annotations
 

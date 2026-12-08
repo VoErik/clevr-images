@@ -35,7 +35,7 @@ def load_properties(spec: Any, base_dir: Path, assets_dir: Path) -> dict[str, An
     """Merge ``spec`` (path, mapping or None) over the built-in properties and normalize."""
     builtin_file = assets_dir / "properties.json"
     builtin = json.loads(builtin_file.read_text())
-    merged = {k: (builtin[k], assets_dir) for k in CATEGORIES}  # category -> (data, dir for relative paths)
+    merged = {k: (builtin[k], assets_dir) for k in CATEGORIES} # category -> (data, dir for relative paths)
     where = "properties"
     if spec:
         if isinstance(spec, (str, Path)):
@@ -84,7 +84,7 @@ def _shape(v: Any, base: Path, assets: Path, where: str) -> dict[str, Any]:
     if isinstance(v, str):
         if Path(v).suffix.lower() in (".blend", *MESH_SUFFIXES):
             v = {"file": v}
-        else:  # built-in: assets/shapes/<name>.blend with an object <name> spanning [-1, 1]
+        else: # built-in: assets/shapes/<name>.blend with an object <name> spanning [-1, 1]
             return {"source": "blend", "file": _file(assets / "shapes" / f"{v}.blend", base, where),
                     "object": v, "normalize": False, "smooth": None, "rotate": [0.0, 0.0, 0.0]}
     if not isinstance(v, Mapping):
@@ -121,7 +121,7 @@ def _material(v: Any, base: Path, assets: Path, where: str) -> dict[str, Any]:
     if isinstance(v, str):
         if Path(v).suffix.lower() == ".blend":
             v = {"file": v}
-        else:  # built-in: assets/materials/<name>.blend with a node group <name>
+        else: # built-in: assets/materials/<name>.blend with a node group <name>
             return {"source": "node_group", "file": _file(assets / "materials" / f"{v}.blend", base, where),
                     "node_group": v}
     if not isinstance(v, Mapping):

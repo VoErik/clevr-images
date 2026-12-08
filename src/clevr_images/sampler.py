@@ -1,5 +1,4 @@
-"""Sampling of scene layouts that satisfy class rules. Pure Python, no Blender.
-
+"""
 Without classes in the config there is a single class whose rule is always
 true, i.e. plain random CLEVR scenes (still subject to global constraints).
 
@@ -95,7 +94,6 @@ class SceneSampler:
         self.directions = {k: tuple(v) for k, v in (directions or DEFAULT_DIRECTIONS).items()}
         self.stats: Counter[str] = Counter()
 
-    # ------------------------------------------------------------------ #
     def plan(self, class_id: int, variant: str, rng: random.Random) -> Plan:
         """Draw the required objects for one image (this is where weighted ``any`` picks a branch)."""
         cls = self.classes[class_id]
@@ -145,7 +143,6 @@ class SceneSampler:
             f"could not sample a scene for class {cls.name!r} (variant {variant!r}) in "
             f"{s.max_scene_attempts} attempts; most common failures: {top}")
 
-    # ------------------------------------------------------------------ #
     def _place(self, plan: Plan, rng: random.Random, own: list[Formula],
                others: list[ClassSpec]) -> list[dict[str, Any]] | None:
         s = self.settings

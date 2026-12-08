@@ -51,7 +51,7 @@ def run(job_path: str) -> None:
     cfg = config_from_data(job["config"], job["base_dir"])
     render = dict(job["render"])
 
-    from .blender_renderer import BlenderRenderer  # imports bpy
+    from .blender_renderer import BlenderRenderer
 
     renderer = BlenderRenderer(cfg.assets_dir, cfg.properties, render, log=lambda m: send({"log": m}))
     sampler = cfg.sampler(renderer.directions)
@@ -83,11 +83,11 @@ def run(job_path: str) -> None:
             scene_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = scene_path.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(record))
-            tmp.replace(scene_path)  # the scene file marks the image as done (resume)
+            tmp.replace(scene_path)
             send({"done": task["id"], "seconds": time.perf_counter() - t0, **timings})
         except SamplingError as e:
             send({"failed": task["id"], "error": str(e), "fatal": True})
-        except Exception:  # noqa: BLE001
+        except Exception: # noqa: BLE001
             send({"failed": task["id"], "error": traceback.format_exc()})
     renderer.close()
 

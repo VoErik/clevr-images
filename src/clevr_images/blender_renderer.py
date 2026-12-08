@@ -1,16 +1,3 @@
-"""Rendering of sampled scenes with Blender (>= 4.2, tested with 5.3) and Cycles.
-
-Compared to the original CLEVR script this keeps one Blender session alive per
-worker and only swaps the objects between images:
-
-* the base scene, shape meshes and materials are loaded once;
-* objects are cheap linked duplicates of the cached meshes;
-* one material per (material, color) pair is created once and reused;
-* visibility check, instance masks and the image need two renders: a 1-sample
-  "index" render (every object emits its own index, read back from a float
-  EXR) and the final render on the GPU with adaptive sampling + denoising.
-"""
-
 from __future__ import annotations
 
 import math
@@ -21,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import bpy
-import bmesh  # noqa: E402,I001  (needs bpy first)
+import bmesh # noqa: E402,I001  (needs bpy first)
 import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Euler, Matrix, Vector
@@ -50,7 +37,7 @@ class BlenderRenderer:
         self.directions = ground_directions([list(r) for r in self.camera.matrix_world.to_3x3()])
 
         self.meshes: dict[str, bpy.types.Mesh] = {}
-        self.ground_offset: dict[str, float] = {}  # z of the mesh origin above the floor, per unit size
+        self.ground_offset: dict[str, float] = {} # z of the mesh origin above the floor, per unit size
         for shape, spec in properties["shapes"].items():
             try:
                 self.meshes[shape] = self._load_shape(shape, spec)
@@ -64,7 +51,7 @@ class BlenderRenderer:
             if spec["source"] == "node_group":
                 self.node_groups[material] = self._load_node_group(material, spec)
         self.materials: dict[tuple[str, str], bpy.types.Material] = {}
-        for material in properties["materials"]:  # build all now so that errors show up at startup
+        for material in properties["materials"]:
             for color in properties["colors"]:
                 self._material(material, color)
         self.index_material = self._make_index_material()
@@ -78,9 +65,6 @@ class BlenderRenderer:
         fd, self._index_path = tempfile.mkstemp(suffix=".exr", dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
         os.close(fd)
 
-    # ------------------------------------------------------------------ #
-    # Setup
-    # ------------------------------------------------------------------ #
     @staticmethod
     def _load_node_group(material: str, spec: Mapping[str, Any]) -> bpy.types.NodeTree:
         name = spec["node_group"]
@@ -89,7 +73,7 @@ class BlenderRenderer:
                 raise RuntimeError(f"material {material!r}: {spec['file']} has no node group {name!r} "
                                    f"(it has {list(src.node_groups)})")
             dst.node_groups = [name]
-        group = dst.node_groups[0]  # may have been renamed on a name clash
+        group = dst.node_groups[0]
         inputs = [s.name for s in group.interface.items_tree
                   if getattr(s, "item_type", "") == "SOCKET" and s.in_out == "INPUT"]
         if "Color" not in inputs:
@@ -128,7 +112,7 @@ class BlenderRenderer:
         meshes = [o for o in objs if o.type == "MESH"]
         if not meshes:
             raise RuntimeError(f"no mesh object found in {spec.get('file') or spec.get('primitive')}")
-        if builtin:  # the original CLEVR shapes: use as they are
+        if builtin: # the original CLEVR shapes: use as they are
             mesh = meshes[0].data
         else:
             mesh = self._merge(meshes, f"shape_{shape}")
@@ -143,7 +127,7 @@ class BlenderRenderer:
         if len(mesh.vertices) == 0:
             raise RuntimeError("mesh has no vertices")
         mesh.materials.clear()
-        mesh.materials.append(None)  # one slot; the material is linked per object
+        mesh.materials.append(None)
         mesh.polygons.foreach_set("material_index", [0] * len(mesh.polygons))
         mesh.use_fake_user = True
         return mesh
@@ -190,7 +174,7 @@ class BlenderRenderer:
 
     def _new_material(self, name: str) -> bpy.types.Material:
         mat = bpy.data.materials.new(name)
-        if mat.node_tree is None:  # Blender < 5 creates materials without nodes
+        if mat.node_tree is None: # Blender < 5 creates materials without nodes
             mat.use_nodes = True
         mat.node_tree.nodes.clear()
         return mat
@@ -241,7 +225,7 @@ class BlenderRenderer:
         for backend in backends:
             try:
                 prefs.compute_device_type = backend
-            except TypeError:  # backend not compiled into this build / platform
+            except TypeError:
                 continue
             prefs.refresh_devices()
             devices = [d for d in prefs.devices if d.type == backend]
@@ -263,7 +247,7 @@ class BlenderRenderer:
         r, c, cfg = self.scene.render, self.scene.cycles, self.cfg
         r.engine = "CYCLES"
         r.resolution_x, r.resolution_y, r.resolution_percentage = cfg["width"], cfg["height"], 100
-        r.use_persistent_data = True  # keep BVH/shaders between the renders of a worker
+        r.use_persistent_data = True
         r.dither_intensity = 0.0
         r.use_compositing = False
         r.use_sequencer = False
@@ -295,9 +279,6 @@ class BlenderRenderer:
                 c.denoising_use_gpu = self.device != "CPU"
         self._index = {"samples": 1, "use_adaptive_sampling": False, "use_denoising": False, "filter_width": 0.01}
 
-    # ------------------------------------------------------------------ #
-    # Per image
-    # ------------------------------------------------------------------ #
     def _clear(self) -> None:
         for obj in self.objects:
             bpy.data.objects.remove(obj, do_unlink=True)

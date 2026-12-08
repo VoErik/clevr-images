@@ -1,10 +1,7 @@
-"""Command line interface: ``clevr-images generate | check``."""
-
 from __future__ import annotations
 
 import argparse
 import random
-import sys
 import time
 from collections import Counter
 from pathlib import Path

@@ -2,12 +2,11 @@
 #   train: 90% confounded + 10% unconfounded per class
 #   val:   unconfounded (retrieval pool + validation)
 #   test:  inverted confounder (red <-> blue swapped)
-# The image counts are placeholders; adjust them.
 
 name: CLEVR-NHM3
 seed: 0
 filename_prefix: CLEVR_Hans
-output_dir: ../output/clevr_nhm
+output_dir: /home/voigt/data/CLEVR/clevr_nhm
 
 scene:
   min_objects: 3

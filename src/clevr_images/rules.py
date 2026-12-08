@@ -20,8 +20,6 @@ The same formula objects are used for three things:
 * proving that a plan already implies another class' rule (``evaluate`` on an
   :class:`AbstractWorld`), which is how a class whose rule is contained in
   another class' rule is handled.
-
-Nothing in this module depends on Blender.
 """
 
 from __future__ import annotations
@@ -55,12 +53,6 @@ ATTRIBUTE_RELATIONS = tuple(f"{kind}_{attr}" for kind in ("same", "different") f
 
 class RuleError(ValueError):
     """Raised for malformed or inconsistent rules."""
-
-
-# --------------------------------------------------------------------------- #
-# Vocabulary and patterns
-# --------------------------------------------------------------------------- #
-
 
 @dataclass(frozen=True)
 class Vocabulary:
@@ -186,12 +178,6 @@ def _resolve_value(item: str, attr: str, vocab: Vocabulary, path: str) -> set[st
         raise RuleError(f"{path}: region {item!r} is empty")
     return quadrants
 
-
-# --------------------------------------------------------------------------- #
-# Worlds: what formulas are evaluated against
-# --------------------------------------------------------------------------- #
-
-
 class ConcreteWorld:
     """A placed scene. Each object is a dict with the four attributes, its
     ``region`` quadrant, and camera-aligned ground coordinates ``rx`` (to the
@@ -260,12 +246,6 @@ class AbstractWorld:
 
 def _inverse(rel: str) -> str:
     return SPATIAL_RELATIONS.get(rel, rel)
-
-
-# --------------------------------------------------------------------------- #
-# Formulas
-# --------------------------------------------------------------------------- #
-
 
 class Polarity(enum.Enum):
     """How a formula reacts to adding objects to a scene.
@@ -532,11 +512,6 @@ TRUE = All([])
 
 def conjuncts(formula: Formula) -> list[Formula]:
     return formula.conjuncts() if isinstance(formula, All) else [formula]
-
-
-# --------------------------------------------------------------------------- #
-# Parsing
-# --------------------------------------------------------------------------- #
 
 _FORMULA_KEYS = ("exists", "count", "forall", "none", "all", "any", "not", "if")
 _ALLOWED_EXTRA = {

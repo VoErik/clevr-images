@@ -3,6 +3,7 @@
 # given, so it keeps the built-in large/small.
 name: custom-objects
 seed: 0
+output_dir: /home/voigt/data/CLEVR/clevr_custom_objects
 
 properties:
   shapes:
