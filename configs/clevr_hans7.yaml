@@ -1,0 +1,105 @@
+# CLEVR-Hans7, equivalent to the legacy Clevr_Hans_{GT,Conf}Classes_7.json.
+
+name: CLEVR-Hans7
+seed: 0
+output_dir: ../output/clevr_hans7
+
+scene:
+  min_objects: 3
+  max_objects: 10
+
+render:
+  width: 480
+  height: 320
+  samples: 64
+
+classes:
+  - name: large_cube_and_large_cylinder
+    rule:
+      exists:
+        cube: {shape: cube, size: large}
+        cylinder: {shape: cylinder, size: large}
+    variants:
+      confounded:
+        exists:
+          cube: {shape: cube, size: large, color: gray}
+          cylinder: {shape: cylinder, size: large}
+
+  - name: small_metal_cube_and_small_sphere
+    rule:
+      exists:
+        cube: {shape: cube, size: small, material: metal}
+        sphere: {shape: sphere, size: small}
+    variants:
+      confounded:
+        exists:
+          cube: {shape: cube, size: small, material: metal}
+          sphere: {shape: sphere, size: small, material: metal}
+
+  - name: cyan_object_in_front_of_two_red_objects
+    rule:
+      exists:
+        cyan: {color: cyan}
+        red1: {color: red}
+        red2: {color: red}
+      where:
+        - [cyan, front, red1]
+        - [cyan, front, red2]
+    variants:
+      confounded:            # train/val: the cyan object is a small cube
+        exists:
+          cyan: {color: cyan, shape: cube, size: small}
+          red1: {color: red}
+          red2: {color: red}
+        where:
+          - [cyan, front, red1]
+          - [cyan, front, red2]
+
+  - name: five_small_objects_incl_green_brown_purple
+    rule:
+      exists:
+        - {size: small}
+        - {size: small}
+        - {size: small, color: brown}
+        - {size: small, color: green}
+        - {size: small, color: purple}
+
+  # 5a: three spheres on the left; 5b: additionally three metal cylinders on the
+  # right. 5b contains the rule of class 6, which is therefore allowed in 5b images.
+  - name: three_spheres_left
+    rule:
+      any:
+        - exists: &three_spheres_left
+            s1: {shape: sphere, region: left}
+            s2: {shape: sphere, region: left}
+            s3: {shape: sphere, region: left}
+        - exists: &three_spheres_left_three_metal_cylinders_right
+            <<: *three_spheres_left
+            c1: {shape: cylinder, material: metal, region: right}
+            c2: {shape: cylinder, material: metal, region: right}
+            c3: {shape: cylinder, material: metal, region: right}
+      weights: [0.5, 0.5]
+    variants:
+      confounded:
+        any:
+          - exists: *three_spheres_left
+          - exists: *three_spheres_left_three_metal_cylinders_right
+        weights: [0.9, 0.1]
+
+  - name: three_metal_cylinders_right
+    rule:
+      exists:
+        c1: {shape: cylinder, material: metal, region: right}
+        c2: {shape: cylinder, material: metal, region: right}
+        c3: {shape: cylinder, material: metal, region: right}
+
+  - name: large_blue_sphere_and_small_yellow_sphere
+    rule:
+      exists:
+        blue: {shape: sphere, size: large, color: blue}
+        yellow: {shape: sphere, size: small, color: yellow}
+
+splits:
+  train: {images_per_class: 3000, variant: confounded}
+  val: {images_per_class: 750, variant: confounded}
+  test: {images_per_class: 750}

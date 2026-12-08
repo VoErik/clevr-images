@@ -1,0 +1,89 @@
+# Example: classes defined with conditional / logical rules.
+#
+#   clevr-hans check configs/examples/conditionals.yaml --show
+#   clevr-hans generate configs/examples/conditionals.yaml --limit 4
+#
+# Rule syntax (all of it can be nested):
+#   exists: {a: PATTERN, b: PATTERN}      distinct objects matching the patterns
+#     where: [[a, left, b], [a, same_color, b]]   relations: left right front behind,
+#                                         same_/different_ + shape|size|color|material
+#   count: PATTERN, min: N / max: N / exactly: N
+#   forall: PATTERN, then: PATTERN        every object matching the first matches the second
+#   none: PATTERN                         no object matches
+#   all: [...] / any: [...] (weights: [...]) / not: RULE
+#   if: RULE, then: RULE, else: RULE      conditional between rules
+# PATTERN: {shape, size, color, material, region} with a value, a list of values
+#   (any of them) or {not: value}. region: left, right, front, behind, "front left", ...
+#
+# An image of a class satisfies that class' rule (and its variant) and no other
+# class' rule. Objects needed by exists/count are placed first; forall, none,
+# count-max and if/then are enforced by resampling.
+
+name: CLEVR-Conditionals example
+seed: 0
+output_dir: ../../output/conditionals
+
+scene:
+  min_objects: 4
+  max_objects: 8
+
+# Constraints that hold in every image of every class.
+constraints:
+  - none: {color: gray, material: metal}
+
+classes:
+  - name: red_objects_are_cubes
+    description: There is a red object, and every red object is a cube.
+    rule:
+      all:
+        - exists: [{color: red}]
+        - forall: {color: red}
+          then: {shape: cube}
+    variants:
+      confounded:            # in training, every red cube is also large
+        all:
+          - exists: [{color: red}]
+          - forall: {color: red}
+            then: {shape: cube, size: large}
+
+  - name: metal_pair_same_color
+    description: Exactly two metal objects, and they share a color.
+    rule:
+      all:
+        - exists: {a: {material: metal}, b: {material: metal}}
+          where: [[a, same_color, b]]
+        - count: {material: metal}
+          exactly: 2
+
+  - name: sphere_conditional
+    description: >
+      If there is a large sphere, a cube is to its left; otherwise there are at
+      least two cylinders. Plus: no small sphere is in the right half.
+    rule:
+      all:
+        - if: {exists: [{shape: sphere, size: large}]}
+          then:
+            exists: {cube: {shape: cube}, sphere: {shape: sphere, size: large}}
+            where: [[cube, left, sphere]]
+          else: {count: {shape: cylinder}, min: 2}
+        - none: {shape: sphere, size: small, region: right}
+
+  - name: many_small_rubber_no_cylinders
+    description: At least three small rubber objects and no cylinder at all.
+    rule:
+      all:
+        - count: {size: small, material: rubber}
+          min: 3
+        - none: {shape: cylinder}
+    variants:
+      confounded:            # in training, the small rubber objects are all green or purple
+        all:
+          - count: {size: small, material: rubber}
+            min: 3
+          - none: {shape: cylinder}
+          - forall: {size: small, material: rubber}
+            then: {color: [green, purple]}
+
+splits:
+  train: {images_per_class: 1000, variant: {confounded: 0.95, gt: 0.05}}
+  test: {images_per_class: 250}

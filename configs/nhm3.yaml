@@ -1,0 +1,59 @@
+# Port of the legacy NHM_{GT,Conf,Inv}Classes_3.json + run_scripts/run_nhm_clevr.sh:
+#   train: 90% confounded + 10% unconfounded per class
+#   val:   unconfounded (retrieval pool + validation)
+#   test:  inverted confounder (red <-> blue swapped)
+# The legacy script used 10 images per class as placeholders; adjust the counts below.
+
+name: CLEVR-NHM3
+seed: 0
+output_dir: ../output/clevr_nhm
+
+scene:
+  min_objects: 3
+  max_objects: 5
+
+render:
+  width: 480
+  height: 320
+
+classes:
+  - name: large_cube_and_large_cylinder
+    rule:
+      exists:
+        cube: {shape: cube, size: large}
+        cylinder: {shape: cylinder, size: large}
+    variants:
+      confounded:
+        exists:
+          cube: {shape: cube, size: large, color: red}
+          cylinder: {shape: cylinder, size: large}
+      inverted:
+        exists:
+          cube: {shape: cube, size: large, color: blue}
+          cylinder: {shape: cylinder, size: large}
+
+  - name: small_sphere_and_small_cylinder
+    rule:
+      exists:
+        sphere: {shape: sphere, size: small}
+        cylinder: {shape: cylinder, size: small}
+    variants:
+      confounded:
+        exists:
+          sphere: {shape: sphere, size: small, color: blue}
+          cylinder: {shape: cylinder, size: small}
+      inverted:
+        exists:
+          sphere: {shape: sphere, size: small, color: red}
+          cylinder: {shape: cylinder, size: small}
+
+  - name: large_metal_sphere_and_small_rubber_cube
+    rule:                    # not confounded
+      exists:
+        sphere: {shape: sphere, size: large, material: metal}
+        cube: {shape: cube, size: small, material: rubber}
+
+splits:
+  train: {images_per_class: 1000, variant: {confounded: 0.9, gt: 0.1}}
+  val: {images_per_class: 250}
+  test: {images_per_class: 250, variant: inverted}

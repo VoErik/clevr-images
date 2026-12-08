@@ -68,51 +68,137 @@ half of the image (class rule 5b). Within all data splits, including the test sp
 time and class rule 5b 10% of the time. The class rule of the sixth class is contained in class rule 5b, namely three 
 metal cylinders in the right half of the image. This is the same for all splits.
 
-## Instructions for generating CLEVR-Hans
+## Generating CLEVR-Hans (and your own variants)
 
-The file ```clevr-hans-dataset-gen/image_generation/run_scripts/run_conf_3.sh``` contains the bash script to 
-generate CLEVR-Hans3 images as specified by the in-script parameters. 
+`src/clevr_hans` is a rewrite of the generator for current Blender (tested with 5.3 and 4.5 LTS) that renders
+on the GPU, keeps one Blender session per worker, and describes classes in a small rule language that supports
+conditionals. The original Blender 2.78 scripts are kept unchanged in `clevr-hans-dataset-gen/` for reference.
 
-Important: the class rules are in two separate 
-.json files for the non-confounded test set and confounded validation and train set. 
+### Install
 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_ConfClasses_3.json``` and 
+Blender is used as a Python module (`bpy`). Its wheels exist for **Python 3.13** (Blender ≥ 5.1) and
+**Python 3.11** (Blender 4.2–5.0).
 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_GTClasses_3.json``` 
+```
+uv venv --python 3.13 && uv pip install -e ".[bpy]"      # or: pip install -e ".[bpy]"
+```
 
-show examples of how to specify these
-for CLEVR-Hans3 
+Rendering then needs only a GPU driver: Cycles picks OptiX, CUDA, HIP, oneAPI or Metal automatically and falls
+back to the CPU. Alternatively, use an existing Blender installation with `--blender /path/to/blender` (then `bpy`
+does not need to be installed), or the Docker image:
 
-(```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_ConfClasses_7.json``` and
- 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_GTClasses_7.json``` 
+```
+docker build -t clevr-hans -f docker/Dockerfile .
+docker run --rm --gpus all -v "$PWD/output:/app/output" clevr-hans generate configs/clevr_hans3.yaml
+```
 
-for the more complicated rules of 
-CLEVR-Hans7).
+### Usage
 
-In order to generate your own dataset, please create your own .json files based on the mentioned examples and specify 
-the locations of the .json files at the correct parameter name in 
+```
+clevr-hans check configs/clevr_hans3.yaml --show          # test the class rules without rendering (~1 ms/scene)
+clevr-hans generate configs/clevr_hans3.yaml --limit 5    # 5 images per class and split
+clevr-hans generate configs/clevr_hans3.yaml              # the full dataset
+```
 
-```clevr-hans-dataset-gen/image_generation/run_scripts/run_conf_3.sh```. 
+Useful options of `generate`: `--splits train,test`, `--gpus 0,1,2,3` (workers are spread over the GPUs; all
+NVIDIA GPUs are used by default), `--workers N` (default: 2 per GPU), `--device cpu|optix|cuda|hip|...`,
+`--samples N`, `--width/--height`, `--seed`, `--overwrite`. Generation **resumes**: images that already exist are
+skipped, so an interrupted run can simply be restarted. Every image has its own seed, so results do not depend on
+the number of workers.
 
-We suggest renaming the files from conf_3 
-to your own specification needs.   
+Configs in `configs/`: `clevr_hans3.yaml`, `clevr_hans7.yaml` (same rules as the original JSON files; a test
+checks this), `nhm3.yaml` (port of `run_nhm_clevr.sh`) and `examples/conditionals.yaml`. Legacy rule files can
+be converted with
+`clevr-hans convert-legacy --gt GT.json --variant confounded=Conf.json -o my_dataset.yaml`.
 
-Then perform the following steps:
+### Speed
 
-1. ```cd clevr-hans-dataset-gen/docker/```
-2. ```docker build -t clevr_hans -f Dockerfile .```
-3. ```docker run -it -v /localpathto/clevr-hans-dataset-gen:/home/workspace/clevr-hans-dataset-gen --name clevr_hans --entrypoint='/bin/bash' --user $(id -u):$(id -g) clevr_hans```
-4. ```cd ../home/workspace/clevr-hans-dataset-gen/image_generation/```
-5. ```./run_scripts/run_conf_3.sh```
+What changed compared to the original scripts:
 
-The default output location is ```clevr-hans-dataset-gen/output/``` and is specified in the run shell script.
+| | original (Blender 2.78) | now |
+|---|---|---|
+| device | CPU only (GPU rendering did not work with current NVIDIA drivers) | GPU (OptiX/CUDA/HIP/oneAPI/Metal) or CPU |
+| sampling | 512 samples, 12 bounces | 64 adaptive samples, 4 bounces, OpenImageDenoise/OptiX denoiser |
+| per image | reload .blend, append meshes/materials, extra render for the visibility check, compositor mask render, `cv2`/`pycocotools` subprocess | one session per worker, cached meshes and materials, 1-sample index render for visibility + masks, numpy RLE |
 
-### Note:
+Measured on a 4-core CPU for the same 480×320 scene, render only: legacy settings 56.8 s, the new defaults 7.7 s
+(PSNR 48.6 dB vs. the legacy image, visually identical), 16 samples 2.2 s (46.7 dB). Building the scene plus the
+index render (visibility check and masks) took about 0.4 s. A GPU makes the final render much faster again; GPU
+timings have not been measured yet. The progress line prints the time per image (index render + final render), so
+this is easy to check on your hardware.
+To get the legacy look exactly, set `render: {samples: 512, denoise: false, max_bounces: 12, caustics: true}`.
 
-Due to compatibility issues with the original CLEVR Blender script and nvidia versions we reverted to creating the 
-images on the CPU in parallel processes. This is obviously a sub-optimal hack was the quickest fix. 
-Feel free to optimise. 
+### Defining classes: the rule language
+
+A config lists classes. Each has a ground-truth `rule`, which defines the label, and optional named `variants`,
+e.g. a confounded version used for the training split. Splits choose a variant, or a mix of variants:
+
+```yaml
+classes:
+  - name: large_cube_and_large_cylinder
+    rule:
+      exists:
+        cube: {shape: cube, size: large}
+        cylinder: {shape: cylinder, size: large}
+    variants:
+      confounded:                       # in train/val the large cube is gray
+        exists:
+          cube: {shape: cube, size: large, color: gray}
+          cylinder: {shape: cylinder, size: large}
+splits:
+  train: {images_per_class: 3000, variant: {confounded: 0.9, gt: 0.1}}   # 90% confounded
+  test:  {images_per_class: 750}                                         # gt = the ground-truth rule
+```
+
+Rules can be nested freely:
+
+| rule | meaning |
+|---|---|
+| `exists: {a: P, b: P}` + `where: [[a, left, b], [a, same_color, b]]` | distinct objects matching the patterns; relations `left right front behind` and `same_/different_` + `shape size color material` |
+| `count: P` + `min:` / `max:` / `exactly:` | number of objects matching P |
+| `forall: P` + `then: Q` | every object matching P also matches Q (e.g. "every red object is a cube") |
+| `none: P` | no object matches P |
+| `all: [...]`, `any: [...]` (+ `weights: [...]`), `not: R` | boolean logic; `weights` sets how often each alternative is generated |
+| `if: R` + `then: R` (+ `else: R`) | conditional between rules |
+
+A pattern `P` constrains `shape`, `size`, `color`, `material` and `region` (`left`, `right`, `front`, `behind`,
+or combinations like `front left`). Each takes a value, a list of values (any of them) or `{not: value}`.
+Top-level `constraints:` apply to every image of every class.
+See [`configs/examples/conditionals.yaml`](configs/examples/conditionals.yaml) for examples.
+
+How images are generated: the objects needed by `exists`/`count` are placed first, then random objects are added.
+An image is kept only if it satisfies its class's ground-truth rule and variant and **no other class's
+ground-truth rule**. The exception is a class whose rule is implied by the generated objects themselves (as with
+CLEVR-Hans7 class 6 inside rule 5b), which is detected automatically. `forall`, `none` and maximum counts are
+checked after every object; `if`/`then` and other rules only at the end, so very rare conditions make sampling
+slower. `clevr-hans check` shows how often each check rejects a scene. To steer the branches of an `if`, write it as
+a weighted `any`.
+
+### Output
+
+```
+output/<dataset>/<split>/images/CLEVR_Hans_classid_<c>_<index>.png
+output/<dataset>/<split>/scenes/CLEVR_Hans_classid_<c>_<index>.json   # one per image
+output/<dataset>/<split>/CLEVR_HANS_scenes_<split>.json              # all scenes of the split, shuffled
+output/<dataset>/logs/worker_<n>.log
+```
+
+Scene files keep the CLEVR-Hans fields (`objects` with `shape`, `size`, `material`, `color`, `3d_coords`,
+`rotation`, `pixel_coords`, `bbox` and `mask` as COCO compressed RLE; `relationships`; `directions`; `class_id`).
+They add `class_name`, `variant`, the `generation` details (seed, chosen `any` branches, exempt classes) and, per
+object, `visible_bbox`, `visible_pixels`, `region` and `required` (placed because the rule needs it). `split` now
+holds the split name. The merged file's `info` contains the class rules used.
+
+Small behavioural differences to the original scripts: rules of other classes are excluded as a whole (the
+original also forbade single relations of other classes' rules, e.g. any cyan object in front of a red one).
+Weighted variations keep their probabilities even when one alternative is harder to place. Images are written
+as RGB PNGs (`render.color_mode: RGBA` adds alpha).
+
+### Tests
+
+```
+uv pip install pytest pycocotools && pytest      # Blender tests are skipped if bpy is missing
+```
 
 ## References
 <a id="1">[1]</a> 

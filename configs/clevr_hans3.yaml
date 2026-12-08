@@ -1,0 +1,53 @@
+# CLEVR-Hans3 (Stammer et al., CVPR 2021), equivalent to the legacy
+# Clevr_Hans_{GT,Conf}Classes_3.json + run_scripts/run_conf_3.sh.
+#
+#   clevr-hans check configs/clevr_hans3.yaml          # dry run of the rules, no rendering
+#   clevr-hans generate configs/clevr_hans3.yaml --limit 5
+#   clevr-hans generate configs/clevr_hans3.yaml       # full dataset
+
+name: CLEVR-Hans3
+seed: 0
+output_dir: ../output/clevr_hans3
+
+scene:
+  min_objects: 3
+  max_objects: 10
+
+render:
+  width: 480
+  height: 320
+  samples: 64
+
+classes:
+  - name: large_cube_and_large_cylinder
+    rule:
+      exists:
+        cube: {shape: cube, size: large}
+        cylinder: {shape: cylinder, size: large}
+    variants:
+      confounded:            # train/val: the large cube is always gray
+        exists:
+          cube: {shape: cube, size: large, color: gray}
+          cylinder: {shape: cylinder, size: large}
+
+  - name: small_metal_cube_and_small_sphere
+    rule:
+      exists:
+        cube: {shape: cube, size: small, material: metal}
+        sphere: {shape: sphere, size: small}
+    variants:
+      confounded:            # train/val: the small sphere is always metal
+        exists:
+          cube: {shape: cube, size: small, material: metal}
+          sphere: {shape: sphere, size: small, material: metal}
+
+  - name: large_blue_sphere_and_small_yellow_sphere
+    rule:                    # not confounded
+      exists:
+        blue: {shape: sphere, size: large, color: blue}
+        yellow: {shape: sphere, size: small, color: yellow}
+
+splits:
+  train: {images_per_class: 3000, variant: confounded}
+  val: {images_per_class: 750, variant: confounded}
+  test: {images_per_class: 750}   # ground-truth rules only
