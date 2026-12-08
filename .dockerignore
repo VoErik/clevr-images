@@ -1,6 +1,0 @@
-.venv
-output
-**/__pycache__
-.git
-clevr-hans-dataset-gen
-figures

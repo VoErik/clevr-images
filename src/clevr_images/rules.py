@@ -1,4 +1,4 @@
-"""A small declarative rule language for CLEVR-Hans style classes.
+"""A small declarative rule language for scene classes and constraints.
 
 A class is defined by a *formula* over the objects of a scene. Formulas are
 plain dicts (written in YAML or JSON) and can be nested freely:
@@ -18,8 +18,8 @@ The same formula objects are used for three things:
 * checking a finished scene (``evaluate`` on a :class:`ConcreteWorld`),
 * planning which objects must be placed to satisfy a rule (``plan``),
 * proving that a plan already implies another class' rule (``evaluate`` on an
-  :class:`AbstractWorld`), which is how classes whose rule is contained in
-  another class' rule are handled.
+  :class:`AbstractWorld`), which is how a class whose rule is contained in
+  another class' rule is handled.
 
 Nothing in this module depends on Blender.
 """
@@ -34,16 +34,12 @@ from typing import Any, Iterable, Mapping, Sequence
 ATTRIBUTES = ("shape", "size", "color", "material")
 QUADRANTS = ("front-left", "front-right", "behind-left", "behind-right")
 
-# Region names accepted in patterns and the quadrants they cover. "top" and
-# "bottom" are the legacy CLEVR-Hans names for behind and front.
+# Region names accepted in patterns and the quadrants they cover.
 _REGION_AXES = {
     "left": {"front-left", "behind-left"},
     "right": {"front-right", "behind-right"},
     "front": {"front-left", "front-right"},
-    "bottom": {"front-left", "front-right"},
     "behind": {"behind-left", "behind-right"},
-    "back": {"behind-left", "behind-right"},
-    "top": {"behind-left", "behind-right"},
 }
 
 SPATIAL_RELATIONS = {"left": "right", "right": "left", "front": "behind", "behind": "front"}
@@ -140,7 +136,7 @@ def parse_pattern(data: Any, vocab: Vocabulary, path: str) -> Pattern:
         raise RuleError(f"{path}: an object pattern must be a mapping, got {data!r}")
     allowed: list[tuple[str, frozenset[str]]] = []
     for key, value in data.items():
-        attr = "region" if key in ("region", "general_position") else key
+        attr = key
         if attr not in (*ATTRIBUTES, "region"):
             raise RuleError(
                 f"{path}: unknown attribute {key!r}; expected one of {', '.join((*ATTRIBUTES, 'region'))}"
@@ -651,46 +647,3 @@ def _parse_exists(body: Any, where: Any, vocab: Vocabulary, sub: str, path: str)
             raise RuleError(f"{path}.where[{k}]: an object cannot be related to itself")
         relations.append((index[a], rel, index[b]))
     return Exists(names, patterns, relations)
-
-
-# --------------------------------------------------------------------------- #
-# Legacy CLEVR-Hans JSON rules
-# --------------------------------------------------------------------------- #
-
-
-def legacy_class_to_data(class_set: Any) -> dict[str, Any]:
-    """Convert one class of a legacy ``*Classes_*.json`` file to the new syntax.
-
-    A list of object dicts becomes an ``exists``; a dict of variations with
-    probabilities (``{"a": {"0.9": [...]}, "b": {"0.1": [...]}}``) becomes a
-    weighted ``any``. Legacy ``relationships`` (``obj i: {behind: [j]}`` meaning
-    "object j is behind object i") become ``where`` triples.
-    """
-    if isinstance(class_set, Mapping):
-        alternatives, weights = [], []
-        for variation in class_set.values():
-            (prob, objs), = variation.items()
-            alternatives.append(legacy_class_to_data(objs))
-            weights.append(float(prob))
-        return {"any": alternatives, "weights": weights}
-    objects: dict[str, Any] = {}
-    where: list[list[str]] = []
-    for i, obj in enumerate(class_set):
-        pattern = {k: v for k, v in obj.items() if k in ATTRIBUTES and v}
-        if obj.get("general_position"):
-            pattern["region"] = obj["general_position"]
-        objects[f"o{i}"] = pattern
-        for rel, others in (obj.get("relationships") or {}).items():
-            for j in others or []:
-                where.append([f"o{j}", rel, f"o{i}"])
-    out: dict[str, Any] = {"exists": objects}
-    if where:
-        # Legacy files state each relation from both sides; keep one of each.
-        seen, unique = set(), []
-        for a, rel, b in where:
-            key = frozenset({(a, rel, b), (b, SPATIAL_RELATIONS.get(rel, rel), a)})
-            if key not in seen:
-                seen.add(key)
-                unique.append([a, rel, b])
-        out["where"] = unique
-    return out

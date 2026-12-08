@@ -1,5 +1,8 @@
 """Sampling of scene layouts that satisfy class rules. Pure Python, no Blender.
 
+Without classes in the config there is a single class whose rule is always
+true, i.e. plain random CLEVR scenes (still subject to global constraints).
+
 For an image of class ``c`` generated from rule variant ``v`` the sampler
 
 1. plans the objects that rule ``v`` needs (weighted ``any`` picks a branch),
@@ -8,7 +11,8 @@ For an image of class ``c`` generated from rule variant ``v`` the sampler
 4. and accepts the scene only if
    * the ground-truth rule of ``c``, rule ``v`` and all global constraints hold,
    * no other class' ground-truth rule holds. A class whose rule is already
-     implied by the plan (e.g. CLEVR-Hans7 class 6 inside class 5b) is exempt.
+     implied by the plan (e.g. a class 'three cylinders' inside a class
+     'three spheres and three cylinders') is exempt.
 
 Constraints that can be checked on a partial scene (``forall``, ``none``,
 ``count`` with a maximum, other classes' ``exists`` rules) are checked after

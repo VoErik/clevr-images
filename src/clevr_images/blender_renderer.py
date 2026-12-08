@@ -157,7 +157,7 @@ class BlenderRenderer:
         r, c, cfg = self.scene.render, self.scene.cycles, self.cfg
         r.engine = "CYCLES"
         r.resolution_x, r.resolution_y, r.resolution_percentage = cfg["width"], cfg["height"], 100
-        r.use_persistent_data = bool(cfg["persistent_data"])
+        r.use_persistent_data = True  # keep BVH/shaders between the renders of a worker
         r.dither_intensity = 0.0
         r.use_compositing = False
         r.use_sequencer = False
@@ -166,11 +166,9 @@ class BlenderRenderer:
         c.max_bounces = cfg["max_bounces"]
         c.diffuse_bounces = cfg["diffuse_bounces"]
         c.glossy_bounces = cfg["glossy_bounces"]
-        c.transmission_bounces = cfg["transmission_bounces"]
-        c.transparent_max_bounces = cfg["transparent_max_bounces"]
+        c.transmission_bounces = 0
         c.caustics_reflective = c.caustics_refractive = bool(cfg["caustics"])
-        c.blur_glossy = cfg["blur_glossy"]
-        c.use_light_tree = bool(cfg["light_tree"])
+        c.blur_glossy = 2.0
         self.scene.view_settings.view_transform = "Standard"
         self.view_layer.use_pass_object_index = False
         self._main = {
@@ -253,7 +251,7 @@ class BlenderRenderer:
         r.image_settings.file_format = "PNG"
         r.image_settings.color_mode = self.cfg["color_mode"]
         r.image_settings.color_depth = "8"
-        r.image_settings.compression = self.cfg["png_compression"]
+        r.image_settings.compression = 15
         r.filepath = str(path)
         bpy.ops.render.render(write_still=True)
 
@@ -291,7 +289,7 @@ class BlenderRenderer:
         return int(round(x * w)), int(round(h - y * h)), float(z)
 
     def _projected_boxes(self) -> list[list[int]]:
-        """Amodal boxes [x, y, w, h] of the projected meshes (as in CLEVR-Hans)."""
+        """Amodal boxes [x, y, w, h] of the projected meshes (may extend behind occluders)."""
         w, h = self.cfg["width"], self.cfg["height"]
         depsgraph = bpy.context.evaluated_depsgraph_get()
         proj = np.array(self.camera.calc_matrix_camera(depsgraph, x=w, y=h))

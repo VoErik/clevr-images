@@ -1,7 +1,8 @@
-# CLEVR-Hans7, equivalent to the legacy Clevr_Hans_{GT,Conf}Classes_7.json.
+# CLEVR-Hans7 (Stammer et al., CVPR 2021). Same rules as the original CLEVR-Hans generator.
 
 name: CLEVR-Hans7
 seed: 0
+filename_prefix: CLEVR_Hans
 output_dir: ../output/clevr_hans7
 
 scene:
@@ -100,6 +101,6 @@ classes:
         yellow: {shape: sphere, size: small, color: yellow}
 
 splits:
-  train: {images_per_class: 3000, variant: confounded}
-  val: {images_per_class: 750, variant: confounded}
-  test: {images_per_class: 750}
+  train: {images: 3000, variant: confounded}
+  val: {images: 750, variant: confounded}
+  test: {images: 750}

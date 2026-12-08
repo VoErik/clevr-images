@@ -1,7 +1,7 @@
-# Example: classes defined with conditional / logical rules.
+# Example: classes defined with conditional / logical rules (a labeled dataset).
 #
-#   clevr-hans check configs/examples/conditionals.yaml --show
-#   clevr-hans generate configs/examples/conditionals.yaml --limit 4
+#   clevr-images check configs/conditionals.yaml --show
+#   clevr-images generate configs/conditionals.yaml --limit 4
 #
 # Rule syntax (all of it can be nested):
 #   exists: {a: PATTERN, b: PATTERN}      distinct objects matching the patterns
@@ -21,7 +21,7 @@
 
 name: CLEVR-Conditionals example
 seed: 0
-output_dir: ../../output/conditionals
+output_dir: ../output/conditionals
 
 scene:
   min_objects: 4
@@ -85,5 +85,5 @@ classes:
             then: {color: [green, purple]}
 
 splits:
-  train: {images_per_class: 1000, variant: {confounded: 0.95, gt: 0.05}}
-  test: {images_per_class: 250}
+  train: {images: 1000, variant: {confounded: 0.95, gt: 0.05}}
+  test: {images: 250}

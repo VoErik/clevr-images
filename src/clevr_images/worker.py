@@ -1,7 +1,6 @@
 """Render worker: one long-lived Blender session that renders images on request.
 
-Runs either as ``python -m clevr_hans.worker JOB.json`` (with the ``bpy`` wheel)
-or inside a Blender binary via ``blender -b --python _blender_entry.py -- JOB.json``.
+Started by the generator as ``python -m clevr_images.worker JOB.json``.
 Tasks arrive as JSON lines on stdin; results are printed as JSON lines on stdout
 behind :data:`PREFIX` (Blender prints its own logging to stdout as well).
 """
@@ -15,7 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
-PREFIX = "@@clevr-hans@@"
+PREFIX = "@@clevr-images@@"
 
 
 def send(msg: dict) -> None:
@@ -25,17 +24,22 @@ def send(msg: dict) -> None:
 
 def scene_record(task: dict, cfg, sampled, objects: list, directions: dict) -> dict:
     cls = cfg.classes[task["class_id"]]
-    return {
+    record = {
         "split": task["split"],
         "image_index": task["image_index"],
         "image_filename": Path(task["image_path"]).name,
-        "class_id": cls.id,
-        "class_name": cls.name,
-        "variant": task["variant"],
+    }
+    if cfg.labeled:
+        record.update(class_id=cls.id, class_name=cls.name, variant=task["variant"])
+    meta = {k: v for k, v in sampled.meta.items() if k not in ("class_id", "variant")}
+    if not cfg.labeled:
+        meta = {k: v for k, v in meta.items() if k not in ("branches", "exempt_classes")}
+    return {
+        **record,
         "objects": objects,
         "directions": directions,
         "relationships": sampled.relationships,
-        "generation": {"seed": task["seed"], **{k: v for k, v in sampled.meta.items() if k not in ("class_id", "variant")}},
+        "generation": {"seed": task["seed"], **meta},
     }
 
 
@@ -90,10 +94,8 @@ def run(job_path: str) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
-    if "--" in argv:
-        argv = argv[argv.index("--") + 1:]
     if len(argv) != 1:
-        raise SystemExit("usage: python -m clevr_hans.worker JOB.json")
+        raise SystemExit("usage: python -m clevr_images.worker JOB.json")
     run(argv[0])
 
 

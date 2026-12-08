@@ -37,13 +37,14 @@ def plan_tasks(cfg: DatasetConfig, out_dir: Path, splits: Sequence[str], limit: 
     for split in splits:
         spec = cfg.splits[split]
         if limit is not None:
-            spec = SplitSpec(spec.name, min(limit, spec.images_per_class), spec.variants)
+            spec = SplitSpec(spec.name, min(limit, spec.images), spec.variants)
         for cls in cfg.classes:
-            for i in range(spec.images_per_class):
+            for i in range(spec.images):
                 variant = spec.variant_for(i)
                 if variant not in cls.variants:
                     variant = GT_VARIANT  # classes without this variant use their ground-truth rule
-                stem = f"{cfg.filename_prefix}_classid_{cls.id}_{i:06d}"
+                stem = (f"{cfg.filename_prefix}_classid_{cls.id}_{i:06d}" if cfg.labeled
+                        else f"{cfg.filename_prefix}_{split}_{i:06d}")
                 tasks.append({
                     "id": len(tasks),
                     "split": split,
@@ -73,24 +74,17 @@ def detect_nvidia_gpus() -> list[str]:
 
 class WorkerPool:
     def __init__(self, cfg: DatasetConfig, render: dict[str, Any], n_workers: int, gpus: Sequence[str],
-                 blender: str | None, log_dir: Path):
+                 log_dir: Path):
         self.cfg = cfg
         self.n_workers = n_workers
         self.gpus = list(gpus)
-        self.blender = blender
         self.log_dir = log_dir
         log_dir.mkdir(parents=True, exist_ok=True)
-        fd, self.job_path = tempfile.mkstemp(prefix="clevr_hans_job_", suffix=".json")
+        fd, self.job_path = tempfile.mkstemp(prefix="clevr_images_job_", suffix=".json")
         with os.fdopen(fd, "w") as f:
             json.dump({"config": cfg.raw, "base_dir": str(cfg.base_dir), "render": render}, f)
         self.messages: queue.Queue = queue.Queue()
         self.procs: dict[int, subprocess.Popen] = {}
-
-    def command(self) -> list[str]:
-        if self.blender:
-            return [self.blender, "-b", "--factory-startup", "-noaudio", "--python",
-                    str(PACKAGE_DIR / "_blender_entry.py"), "--", self.job_path]
-        return [sys.executable, "-m", "clevr_hans.worker", self.job_path]
 
     def start(self, wid: int) -> None:
         env = dict(os.environ)
@@ -98,7 +92,8 @@ class WorkerPool:
         if self.gpus:
             gpu = self.gpus[wid % len(self.gpus)]
             env["CUDA_VISIBLE_DEVICES"] = env["HIP_VISIBLE_DEVICES"] = gpu
-        proc = subprocess.Popen(self.command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        command = [sys.executable, "-m", "clevr_images.worker", self.job_path]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, bufsize=1, env=env,
                                 cwd=tempfile.gettempdir())
         self.procs[wid] = proc
@@ -120,7 +115,7 @@ class WorkerPool:
                     log.write(line)
                     continue
                 if "log" in msg:
-                    log.write(f"[clevr-hans] {msg['log']}\n")
+                    log.write(f"[clevr-images] {msg['log']}\n")
                 self.messages.put((wid, proc, msg))
         proc.wait()
         self.messages.put((wid, proc, {"exit": proc.returncode}))
@@ -249,7 +244,7 @@ def merge_split(cfg: DatasetConfig, out_dir: Path, split: str, tasks: list[dict[
             "name": cfg.name,
             "split": split,
             "date": date.today().strftime("%m/%d/%Y"),
-            "version": f"clevr-hans {__version__}",
+            "version": f"clevr-images {__version__}",
             "license": "Creative Commons Attribution (CC-BY 4.0)",
             "classes": cfg.class_info(),
             "split_variants": cfg.splits[split].variants,
@@ -257,27 +252,25 @@ def merge_split(cfg: DatasetConfig, out_dir: Path, split: str, tasks: list[dict[
         },
         "scenes": scenes,
     }
-    path = out_dir / split / f"CLEVR_HANS_scenes_{split}.json"
+    path = out_dir / split / f"{cfg.filename_prefix}_scenes_{split}.json"
     path.write_text(json.dumps(out))
     return path
 
 
 def generate(cfg: DatasetConfig, out_dir: Path | None = None, splits: Sequence[str] | None = None,
              limit: int | None = None, workers: int | None = None, gpus: Sequence[str] | None = None,
-             blender: str | None = None, overwrite: bool = False) -> None:
+             overwrite: bool = False) -> None:
     out_dir = Path(out_dir or cfg.output_dir)
     splits = list(splits or cfg.splits)
     unknown = [s for s in splits if s not in cfg.splits]
     if unknown:
         raise SystemExit(f"Unknown split(s) {unknown}; config has {list(cfg.splits)}")
 
-    if not blender and importlib.util.find_spec("bpy") is None:
+    if importlib.util.find_spec("bpy") is None:
         v = sys.version_info
         raise SystemExit(
             f"The bpy module (Blender as a Python module) is not installed for Python {v.major}.{v.minor}.\n"
-            "  pip install 'clevr-hans[bpy]'   (bpy wheels exist for Python 3.13: Blender >= 5.1, "
-            "and Python 3.11: Blender 4.2-5.0)\n"
-            "or use an installed Blender:  clevr-hans generate ... --blender /path/to/blender")
+            "bpy wheels exist for Python 3.13 (Blender >= 5.1) and Python 3.11 (Blender 4.2-5.0): pip install bpy")
     render = dataclasses.asdict(cfg.render)
     gpus = list(gpus) if gpus is not None else ([] if render["device"] == "cpu" else detect_nvidia_gpus())
     if workers is None:
@@ -291,7 +284,7 @@ def generate(cfg: DatasetConfig, out_dir: Path | None = None, splits: Sequence[s
           + (f" ({len(tasks) - len(todo)} already rendered)" if len(todo) < len(tasks) else ""), flush=True)
     if todo:
         workers = max(1, min(workers, len(todo)))
-        pool = WorkerPool(cfg, render, workers, gpus, blender, out_dir / "logs")
+        pool = WorkerPool(cfg, render, workers, gpus, out_dir / "logs")
         run_tasks(pool, todo)
     for split in splits:
         path = merge_split(cfg, out_dir, split, tasks, render)

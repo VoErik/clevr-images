@@ -1,12 +1,13 @@
-# CLEVR-Hans3 (Stammer et al., CVPR 2021), equivalent to the legacy
-# Clevr_Hans_{GT,Conf}Classes_3.json + run_scripts/run_conf_3.sh.
+# CLEVR-Hans3 (Stammer et al., CVPR 2021): three classes, two of them confounded
+# in train/val. Same rules as the original CLEVR-Hans generator.
 #
-#   clevr-hans check configs/clevr_hans3.yaml          # dry run of the rules, no rendering
-#   clevr-hans generate configs/clevr_hans3.yaml --limit 5
-#   clevr-hans generate configs/clevr_hans3.yaml       # full dataset
+#   clevr-images check configs/clevr_hans3.yaml          # dry run of the rules, no rendering
+#   clevr-images generate configs/clevr_hans3.yaml --limit 5
+#   clevr-images generate configs/clevr_hans3.yaml       # full dataset
 
 name: CLEVR-Hans3
 seed: 0
+filename_prefix: CLEVR_Hans
 output_dir: ../output/clevr_hans3
 
 scene:
@@ -48,6 +49,6 @@ classes:
         yellow: {shape: sphere, size: small, color: yellow}
 
 splits:
-  train: {images_per_class: 3000, variant: confounded}
-  val: {images_per_class: 750, variant: confounded}
-  test: {images_per_class: 750}   # ground-truth rules only
+  train: {images: 3000, variant: confounded}
+  val: {images: 750, variant: confounded}
+  test: {images: 750}   # ground-truth rules only

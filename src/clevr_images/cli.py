@@ -1,9 +1,8 @@
-"""Command line interface: ``clevr-hans generate | check | convert-legacy``."""
+"""Command line interface: ``clevr-images generate | check``."""
 
 from __future__ import annotations
 
 import argparse
-import json
 import random
 import sys
 import time
@@ -29,7 +28,7 @@ def cmd_generate(args: argparse.Namespace) -> None:
     if args.seed is not None:
         cfg.seed = args.seed
     generate(cfg, out_dir=args.output, splits=_csv(args.splits), limit=args.limit, workers=args.workers,
-             gpus=_csv(args.gpus), blender=args.blender, overwrite=args.overwrite)
+             gpus=_csv(args.gpus), overwrite=args.overwrite)
 
 
 def cmd_check(args: argparse.Namespace) -> None:
@@ -42,7 +41,8 @@ def cmd_check(args: argparse.Namespace) -> None:
     splits = _csv(args.splits) or list(cfg.splits)
     variants = sorted({v for s in splits for v, _ in cfg.splits[s].variants}, key=lambda v: v != GT_VARIANT)
     rng = random.Random(args.seed)
-    print(f"{cfg.name}: {len(cfg.classes)} classes, variants {variants}, {args.n} scenes each (no rendering)\n")
+    what = f"{len(cfg.classes)} classes, variants {variants}" if cfg.labeled else "no classes"
+    print(f"{cfg.name}: {what}, {args.n} scenes each (no rendering)\n")
     ok, infeasible = True, False
     for cls in cfg.classes:
         for variant in variants:
@@ -84,43 +84,21 @@ def cmd_check(args: argparse.Namespace) -> None:
     if infeasible:
         print("\nSome classes could not be sampled (FAILED above); check their rules and scene.max_objects.")
     if ok and not infeasible:
-        print("\nAll scenes carry exactly their own class rule (plus exempt sub-rules).")
+        print("\nAll scenes carry exactly their own class rule (plus exempt sub-rules)." if cfg.labeled
+              else "\nAll scenes satisfy the constraints.")
     else:
         raise SystemExit(1)
 
 
-def cmd_convert_legacy(args: argparse.Namespace) -> None:
-    from .config import config_from_legacy
-
-    variants = {}
-    for item in args.variant or []:
-        name, _, path = item.partition("=")
-        if not path:
-            raise SystemExit(f"--variant expects name=path, got {item!r}")
-        variants[name] = path
-    data = config_from_legacy(args.gt, variants, name=args.name)
-    if args.output and str(args.output).endswith((".yaml", ".yml")):
-        import yaml
-
-        text = yaml.safe_dump(data, sort_keys=False, default_flow_style=None, width=110)
-    else:
-        text = json.dumps(data, indent=2)
-    if args.output:
-        Path(args.output).write_text(text)
-        print(f"Wrote {args.output}; add 'splits' (and render settings) before generating.")
-    else:
-        print(text)
-
-
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="clevr-hans", description="Generate CLEVR-Hans style datasets with Blender.")
+    p = argparse.ArgumentParser(prog="clevr-images", description="Generate CLEVR images with Blender.")
     sub = p.add_subparsers(dest="command", required=True)
 
     g = sub.add_parser("generate", help="render a dataset described by a config file")
     g.add_argument("config", help="YAML or JSON dataset config (see configs/)")
     g.add_argument("-o", "--output", type=Path, help="output directory (default: config output_dir)")
     g.add_argument("--splits", help="comma-separated splits to render (default: all)")
-    g.add_argument("--limit", type=int, help="render at most this many images per class and split")
+    g.add_argument("--limit", type=int, help="render at most this many images per split (and class)")
     g.add_argument("--workers", type=int, help="parallel Blender processes (default: 2 per GPU, or 2)")
     g.add_argument("--gpus", help="comma-separated GPU ids to spread workers over (default: all NVIDIA GPUs)")
     g.add_argument("--device", help="auto, cpu, gpu, optix, cuda, hip, oneapi or metal")
@@ -128,11 +106,10 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--width", type=int)
     g.add_argument("--height", type=int)
     g.add_argument("--seed", type=int, help="override the config seed")
-    g.add_argument("--blender", help="path to a Blender binary to use instead of the bpy Python module")
     g.add_argument("--overwrite", action="store_true", help="re-render images that already exist")
     g.set_defaults(func=cmd_generate)
 
-    c = sub.add_parser("check", help="sample scenes without rendering to test the class rules")
+    c = sub.add_parser("check", help="sample scenes without rendering to test the rules")
     c.add_argument("config")
     c.add_argument("-n", type=int, default=200, help="scenes per class and variant (default 200)")
     c.add_argument("--splits", help="only check the variants used by these splits")
@@ -140,13 +117,6 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--show", action="store_true", help="print one example scene per class (* = required object)")
     c.set_defaults(func=cmd_check)
 
-    v = sub.add_parser("convert-legacy", help="convert legacy *Classes_*.json rule files to a config")
-    v.add_argument("--gt", required=True, help="ground-truth rules, e.g. Clevr_Hans_GTClasses_3.json")
-    v.add_argument("--variant", action="append", metavar="NAME=PATH",
-                   help="additional rule set, e.g. confounded=Clevr_Hans_ConfClasses_3.json (repeatable)")
-    v.add_argument("--name", default="converted")
-    v.add_argument("-o", "--output", help=".yaml or .json file (default: print JSON)")
-    v.set_defaults(func=cmd_convert_legacy)
     return p
 
 

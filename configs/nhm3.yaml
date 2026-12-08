@@ -1,11 +1,12 @@
-# Port of the legacy NHM_{GT,Conf,Inv}Classes_3.json + run_scripts/run_nhm_clevr.sh:
+# Confounded CLEVR with an inverted confounder at test time:
 #   train: 90% confounded + 10% unconfounded per class
 #   val:   unconfounded (retrieval pool + validation)
 #   test:  inverted confounder (red <-> blue swapped)
-# The legacy script used 10 images per class as placeholders; adjust the counts below.
+# The image counts are placeholders; adjust them.
 
 name: CLEVR-NHM3
 seed: 0
+filename_prefix: CLEVR_Hans
 output_dir: ../output/clevr_nhm
 
 scene:
@@ -54,6 +55,6 @@ classes:
         cube: {shape: cube, size: small, material: rubber}
 
 splits:
-  train: {images_per_class: 1000, variant: {confounded: 0.9, gt: 0.1}}
-  val: {images_per_class: 250}
-  test: {images_per_class: 250, variant: inverted}
+  train: {images: 1000, variant: {confounded: 0.9, gt: 0.1}}
+  val: {images: 250}
+  test: {images: 250, variant: inverted}
