@@ -1,6 +1,6 @@
 """CLEVR image generation with Blender (Cycles) and a rule language for classes and constraints."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 
 def main() -> None:

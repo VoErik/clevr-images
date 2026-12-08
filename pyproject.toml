@@ -1,6 +1,6 @@
 [project]
 name = "clevr-images"
-version = "0.3.0"
+version = "0.4.0"
 description = "GPU-accelerated CLEVR image generation with Blender, with a rule language for classes and constraints"
 readme = "README.md"
 authors = [

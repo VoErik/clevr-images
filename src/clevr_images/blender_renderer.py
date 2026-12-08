@@ -21,9 +21,10 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import bpy
+import bmesh  # noqa: E402,I001  (needs bpy first)
 import numpy as np
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Euler, Matrix, Vector
 
 from . import masks
 from .sampler import SampledScene, ground_directions
@@ -48,12 +49,27 @@ class BlenderRenderer:
         self.base_locations = {name: self.scene.objects[name].location.copy() for name in ("Camera", *LIGHTS)}
         self.directions = ground_directions([list(r) for r in self.camera.matrix_world.to_3x3()])
 
-        self._load_node_groups(assets / "materials", properties["materials"].values())
-        self.meshes = self._load_meshes(assets / "shapes", properties["shapes"])
+        self.meshes: dict[str, bpy.types.Mesh] = {}
+        self.ground_offset: dict[str, float] = {}  # z of the mesh origin above the floor, per unit size
+        for shape, spec in properties["shapes"].items():
+            try:
+                self.meshes[shape] = self._load_shape(shape, spec)
+            except Exception as e:
+                raise RuntimeError(f"shape {shape!r}: {e}") from e
+            co = self._vertices(self.meshes[shape])
+            self.ground_offset[shape] = -float(co[:, 2].min())
         self.mesh_vertices = {k: self._vertices(m) for k, m in self.meshes.items()}
+        self.node_groups = {}
+        for material, spec in properties["materials"].items():
+            if spec["source"] == "node_group":
+                self.node_groups[material] = self._load_node_group(material, spec)
         self.materials: dict[tuple[str, str], bpy.types.Material] = {}
+        for material in properties["materials"]:  # build all now so that errors show up at startup
+            for color in properties["colors"]:
+                self._material(material, color)
         self.index_material = self._make_index_material()
         self.objects: list[bpy.types.Object] = []
+        self.object_shapes: list[str] = []
         # The threshold is given for 480x320 images (as in CLEVR); scale it with the image area.
         area = self.cfg["width"] * self.cfg["height"] / (480 * 320)
         self.min_pixels = max(1, round(self.cfg["min_pixels_per_object"] * area))
@@ -65,26 +81,106 @@ class BlenderRenderer:
     # ------------------------------------------------------------------ #
     # Setup
     # ------------------------------------------------------------------ #
-    def _load_node_groups(self, material_dir: Path, names) -> None:
-        for name in names:
-            with bpy.data.libraries.load(str(material_dir / f"{name}.blend")) as (src, dst):
-                if name not in src.node_groups:
-                    raise RuntimeError(f"{material_dir / name}.blend has no node group {name!r}")
-                dst.node_groups = [name]
+    @staticmethod
+    def _load_node_group(material: str, spec: Mapping[str, Any]) -> bpy.types.NodeTree:
+        name = spec["node_group"]
+        with bpy.data.libraries.load(spec["file"]) as (src, dst):
+            if name not in src.node_groups:
+                raise RuntimeError(f"material {material!r}: {spec['file']} has no node group {name!r} "
+                                   f"(it has {list(src.node_groups)})")
+            dst.node_groups = [name]
+        group = dst.node_groups[0]  # may have been renamed on a name clash
+        inputs = [s.name for s in group.interface.items_tree
+                  if getattr(s, "item_type", "") == "SOCKET" and s.in_out == "INPUT"]
+        if "Color" not in inputs:
+            raise RuntimeError(f"material {material!r}: node group {name!r} needs a 'Color' input (has {inputs})")
+        return group
 
-    def _load_meshes(self, shape_dir: Path, shapes: Mapping[str, str]) -> dict[str, bpy.types.Mesh]:
-        meshes = {}
-        for shape, filename in shapes.items():
-            with bpy.data.libraries.load(str(shape_dir / f"{filename}.blend")) as (src, dst):
-                dst.objects = [filename]
-            obj = dst.objects[0]
-            mesh = obj.data
-            mesh.materials.clear()
-            mesh.materials.append(None)  # one slot; the material is linked per object
-            mesh.use_fake_user = True
-            bpy.data.objects.remove(obj)
-            meshes[shape] = mesh
-        return meshes
+    def _load_shape(self, shape: str, spec: Mapping[str, Any]) -> bpy.types.Mesh:
+        """Load one shape as a mesh with a single (per-object) material slot."""
+        builtin = spec["source"] == "blend" and not spec["normalize"] and spec["smooth"] is None \
+            and not any(spec["rotate"])
+        old_materials = set(bpy.data.materials)
+        if spec["source"] == "blend":
+            with bpy.data.libraries.load(spec["file"]) as (src, dst):
+                name = spec["object"] or (Path(spec["file"]).stem if Path(spec["file"]).stem in src.objects else None)
+                if name is None and len(src.objects) == 1:
+                    name = src.objects[0]
+                if name not in src.objects:
+                    raise RuntimeError(f"{spec['file']} has no object {name!r}; "
+                                       f"set 'object' to one of {list(src.objects)}")
+                dst.objects = [name]
+            objs = dst.objects
+        else:
+            before = set(bpy.data.objects)
+            if spec["source"] == "primitive":
+                args = {"location": (0, 0, 0), "rotation": (0, 0, 0), **spec["args"]}
+                op = getattr(bpy.ops.mesh, f"primitive_{spec['primitive']}_add")
+            else:
+                args = {"filepath": spec["file"]}
+                op = _importer(Path(spec["file"]).suffix.lower())
+            try:
+                op(**args)
+            except (TypeError, RuntimeError) as e:
+                raise RuntimeError(f"{op.idname_py()}({args}) failed: {e}") from e
+            objs = [o for o in bpy.data.objects if o not in before]
+            self.view_layer.update()
+        meshes = [o for o in objs if o.type == "MESH"]
+        if not meshes:
+            raise RuntimeError(f"no mesh object found in {spec.get('file') or spec.get('primitive')}")
+        if builtin:  # the original CLEVR shapes: use as they are
+            mesh = meshes[0].data
+        else:
+            mesh = self._merge(meshes, f"shape_{shape}")
+            self._prepare(mesh, spec)
+        for o in objs:
+            data = o.data
+            bpy.data.objects.remove(o)
+            if isinstance(data, bpy.types.Mesh) and data is not mesh and data.users == 0:
+                bpy.data.meshes.remove(data)
+        for m in [m for m in bpy.data.materials if m not in old_materials and m.users == 0]:
+            bpy.data.materials.remove(m)
+        if len(mesh.vertices) == 0:
+            raise RuntimeError("mesh has no vertices")
+        mesh.materials.clear()
+        mesh.materials.append(None)  # one slot; the material is linked per object
+        mesh.polygons.foreach_set("material_index", [0] * len(mesh.polygons))
+        mesh.use_fake_user = True
+        return mesh
+
+    @staticmethod
+    def _merge(objs, name: str) -> bpy.types.Mesh:
+        """One mesh from all objects, in world coordinates."""
+        bm = bmesh.new()
+        for o in objs:
+            tmp = o.data.copy()
+            tmp.transform(o.matrix_world)
+            bm.from_mesh(tmp)
+            bpy.data.meshes.remove(tmp)
+        mesh = bpy.data.meshes.new(name)
+        bm.to_mesh(mesh)
+        bm.free()
+        return mesh
+
+    @staticmethod
+    def _prepare(mesh: bpy.types.Mesh, spec: Mapping[str, Any]) -> None:
+        """Rotate, center + scale to [-1, 1] (largest axis), and set shading."""
+        if any(spec["rotate"]):
+            mesh.transform(Euler([math.radians(a) for a in spec["rotate"]], "XYZ").to_matrix().to_4x4())
+        if spec["normalize"]:
+            co = BlenderRenderer._vertices(mesh)[:, :3]
+            lo, hi = co.min(0), co.max(0)
+            half = float((hi - lo).max()) / 2 or 1.0
+            mesh.transform(Matrix.Diagonal((1 / half,) * 3 + (1,)) @ Matrix.Translation(-Vector((lo + hi) / 2)))
+        if spec["smooth"] == "auto":
+            mesh.shade_smooth()
+            mesh.set_sharp_from_angle(angle=math.radians(30))
+        elif spec["smooth"] is True:
+            mesh.shade_smooth()
+            if "sharp_edge" in mesh.attributes:
+                mesh.attributes.remove(mesh.attributes["sharp_edge"])
+        elif spec["smooth"] is False:
+            mesh.shade_flat()
 
     @staticmethod
     def _vertices(mesh) -> np.ndarray:
@@ -102,14 +198,24 @@ class BlenderRenderer:
     def _material(self, material: str, color: str) -> bpy.types.Material:
         key = (material, color)
         if key not in self.materials:
+            spec = self.properties["materials"][material]
             mat = self._new_material(f"{material}_{color}")
             nodes, links = mat.node_tree.nodes, mat.node_tree.links
             out = nodes.new("ShaderNodeOutputMaterial")
-            group = nodes.new("ShaderNodeGroup")
-            group.node_tree = bpy.data.node_groups[self.properties["materials"][material]]
             rgba = [c / 255.0 for c in self.properties["colors"][color]] + [1.0]
-            group.inputs["Color"].default_value = rgba
-            links.new(group.outputs["Shader"], out.inputs["Surface"])
+            if spec["source"] == "node_group":
+                node = nodes.new("ShaderNodeGroup")
+                node.node_tree = self.node_groups[material]
+                node.inputs["Color"].default_value = rgba
+            else:
+                node = nodes.new("ShaderNodeBsdfPrincipled")
+                node.inputs["Base Color"].default_value = rgba
+                for k, v in spec["inputs"].items():
+                    _set_input(node, k, rgba if v == "color" else v, f"material {material!r}")
+            shader = next((o for o in node.outputs if o.type == "SHADER"), None)
+            if shader is None:
+                raise RuntimeError(f"material {material!r}: the node group has no shader output")
+            links.new(shader, out.inputs["Surface"])
             self.materials[key] = mat
         return self.materials[key]
 
@@ -166,7 +272,7 @@ class BlenderRenderer:
         c.max_bounces = cfg["max_bounces"]
         c.diffuse_bounces = cfg["diffuse_bounces"]
         c.glossy_bounces = cfg["glossy_bounces"]
-        c.transmission_bounces = 0
+        c.transmission_bounces = cfg["transmission_bounces"]
         c.caustics_reflective = c.caustics_refractive = bool(cfg["caustics"])
         c.blur_glossy = 2.0
         self.scene.view_settings.view_transform = "Standard"
@@ -196,6 +302,7 @@ class BlenderRenderer:
         for obj in self.objects:
             bpy.data.objects.remove(obj, do_unlink=True)
         self.objects = []
+        self.object_shapes: list[str] = []
 
     def build(self, scene: SampledScene) -> None:
         self._clear()
@@ -205,13 +312,14 @@ class BlenderRenderer:
             obj = bpy.data.objects.new(f"obj_{i}", self.meshes[spec["shape"]])
             self.collection.objects.link(obj)
             r = spec["r"]
-            obj.location = (spec["x"], spec["y"], r)
+            obj.location = (spec["x"], spec["y"], self.ground_offset[spec["shape"]] * r)
             obj.scale = (r, r, r)
             obj.rotation_euler = (0.0, 0.0, math.radians(spec["rotation"]))
             obj.pass_index = i + 1
             obj.material_slots[0].link = "OBJECT"
             obj.material_slots[0].material = self._material(spec["material"], spec["color"])
             self.objects.append(obj)
+            self.object_shapes.append(spec["shape"])
         self.view_layer.update()
 
     def _apply(self, settings: Mapping[str, Any]) -> None:
@@ -271,7 +379,7 @@ class BlenderRenderer:
                 "size": spec["size"],
                 "material": spec["material"],
                 "color": spec["color"],
-                "3d_coords": [spec["x"], spec["y"], spec["r"]],
+                "3d_coords": [spec["x"], spec["y"], obj.location.z],
                 "rotation": spec["rotation"],
                 "pixel_coords": [px, py, depth],
                 "bbox": boxes[i],
@@ -296,8 +404,8 @@ class BlenderRenderer:
         view = np.array(self.camera.matrix_world.normalized().inverted())
         pv = proj @ view
         boxes = []
-        for obj in self.objects:
-            verts = self.mesh_vertices[_shape_of(obj, self.meshes)]
+        for obj, shape in zip(self.objects, self.object_shapes):
+            verts = self.mesh_vertices[shape]
             clip = verts @ (pv @ np.array(obj.matrix_world)).T
             ndc = clip[:, :2] / clip[:, 3:4]
             lo = np.clip((ndc.min(0) + 1) / 2, 0, 1)
@@ -326,8 +434,32 @@ class BlenderRenderer:
             pass
 
 
-def _shape_of(obj, meshes) -> str:
-    for shape, mesh in meshes.items():
-        if obj.data == mesh:
-            return shape
-    raise KeyError(obj.name)
+def _importer(suffix: str):
+    ops = {".obj": "wm.obj_import", ".stl": "wm.stl_import", ".ply": "wm.ply_import",
+           ".glb": "import_scene.gltf", ".gltf": "import_scene.gltf", ".fbx": "wm.fbx_import"}
+    module, name = ops[suffix].split(".")
+    op = getattr(getattr(bpy.ops, module), name)
+    if suffix == ".fbx" and not hasattr(bpy.ops.wm, "fbx_import"):  # Blender < 5
+        op = bpy.ops.import_scene.fbx
+    return op
+
+
+def _set_input(node, key: str, value: Any, where: str) -> None:
+    """Set a Principled BSDF input given as e.g. ``roughness``, ``transmission`` or ``Coat Weight``."""
+    norm = lambda s: s.lower().replace(" ", "_")
+    sockets = {norm(s.name): s for s in node.inputs}
+    sock = sockets.get(norm(key)) or sockets.get(norm(key) + "_weight")
+    if sock is None:
+        if hasattr(node, key):  # node option such as distribution or subsurface_method
+            setattr(node, key, value)
+            return
+        raise RuntimeError(f"{where}: unknown Principled BSDF input {key!r}; known: {sorted(sockets)}")
+    current = sock.default_value
+    if hasattr(current, "__len__") and not isinstance(value, str):
+        value = list(value) if hasattr(value, "__len__") else [value] * len(current)
+        if len(value) == 3 and len(current) == 4:
+            value = value + [1.0]
+    try:
+        sock.default_value = value
+    except (TypeError, ValueError) as e:
+        raise RuntimeError(f"{where}: bad value {value!r} for {sock.name!r}: {e}") from e
