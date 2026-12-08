@@ -1,0 +1,44 @@
+{
+  "0": [
+    {
+      "shape": "cube",
+      "size": "large",
+      "material": "",
+      "color": "red"
+    },
+    {
+      "shape": "cylinder",
+      "size": "large",
+      "material": "",
+      "color": ""
+    }
+  ],
+  "1": [
+    {
+      "shape": "sphere",
+      "size": "small",
+      "material": "",
+      "color": "blue"
+    },
+    {
+      "shape": "cylinder",
+      "size": "small",
+      "material": "",
+      "color": ""
+    }
+  ],
+  "2": [
+    {
+      "shape": "sphere",
+      "size": "large",
+      "material": "metal",
+      "color": ""
+    },
+    {
+      "shape": "cube",
+      "size": "small",
+      "material": "rubber",
+      "color": ""
+    }
+  ]
+}
