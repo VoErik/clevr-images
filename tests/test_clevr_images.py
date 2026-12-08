@@ -93,3 +93,33 @@ def test_generate(tmp_path, labeled):
             m = masks.decode(o["mask"])
             assert m.sum() == o["visible_pixels"] > 0 and not (union & m).any()
             union |= m
+
+
+TETRAHEDRON = "v 0 0 0\nv 2 0 0\nv 1 0 2\nv 1 3 1\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 3 4 1\n"  # OBJ is Y-up
+
+
+@pytest.mark.skipif(importlib.util.find_spec("bpy") is None, reason="needs bpy")
+def test_custom_objects(tmp_path):
+    from clevr_images.generate import generate
+
+    (tmp_path / "tetra.obj").write_text(TETRAHEDRON)
+    data = {
+        "properties": {
+            "shapes": {"cube": "SmoothCube_v2", "cone": {"primitive": "cone"}, "tetra": "tetra.obj"},
+            "materials": {"metal": "MyMetal", "glass": {"principled": {"transmission": 1, "roughness": 0}}},
+            "colors": {"red": "#ad2323", "blue": [42, 75, 215]},
+        },
+        "render": {"device": "cpu", "width": 96, "height": 64, "samples": 4},
+        "scene": {"min_objects": 3, "max_objects": 4},
+        "constraints": [{"exists": [{"shape": "tetra", "material": "glass"}]}],
+        "splits": {"train": {"images": 2}},
+    }
+    cfg = config_from_data(data, tmp_path)
+    assert cfg.vocab.sizes == ("large", "small") and cfg.properties["colors"]["red"] == [173, 35, 35]
+    generate(cfg, out_dir=tmp_path, workers=1)
+    scenes = json.loads((tmp_path / "train" / "CLEVR_scenes_train.json").read_text())["scenes"]
+    for scene in scenes:
+        tetra = [o for o in scene["objects"] if o["shape"] == "tetra"]
+        assert any(o["material"] == "glass" for o in tetra)
+        for o in tetra:  # normalized to [-1, 1] and standing on the floor
+            assert o["3d_coords"][2] == pytest.approx(cfg.properties["sizes"][o["size"]])

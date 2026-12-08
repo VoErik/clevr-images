@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from .properties import load_properties
 from .rules import TRUE, Formula, RuleError, Vocabulary, parse_formula
 from .sampler import ClassSpec, SceneSampler, SceneSettings
 
@@ -30,6 +31,7 @@ class RenderSettings:
     max_bounces: int = 4
     diffuse_bounces: int = 2
     glossy_bounces: int = 4
+    transmission_bounces: int = 4  # only matters for transmissive (glass-like) materials
     caustics: bool = False
     color_mode: str = "RGB"  # RGB or RGBA
     threads: int = 0  # CPU threads per worker, 0 = automatic
@@ -113,8 +115,7 @@ def config_from_data(data: Mapping[str, Any], base_dir: str | Path) -> DatasetCo
         raise RuleError(f"config: unknown top-level keys {sorted(unknown)}; known: {sorted(known)}")
 
     assets_dir = _resolve(raw.get("assets"), base_dir) or ASSETS_DIR
-    props_path = _resolve(raw.get("properties"), base_dir) or assets_dir / "properties.json"
-    properties = json.loads(Path(props_path).read_text())
+    properties = load_properties(raw.get("properties"), base_dir, Path(assets_dir))
     vocab = Vocabulary.from_properties(properties)
 
     scene = _dataclass_from(SceneSettings, raw.get("scene") or {}, "scene")

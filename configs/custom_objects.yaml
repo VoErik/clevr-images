@@ -1,0 +1,38 @@
+# CLEVR with extra shapes and materials, defined right here: no .blend files needed.
+# Categories given under `properties` replace the built-in ones; `sizes` is not
+# given, so it keeps the built-in large/small.
+name: custom-objects
+seed: 0
+
+properties:
+  shapes:
+    cube: SmoothCube_v2           # built-in shapes, by file name in assets/shapes
+    sphere: Sphere
+    cylinder: SmoothCylinder
+    cone: {primitive: cone, vertices: 64}
+    torus: {primitive: torus, major_segments: 64, minor_segments: 24, minor_radius: 0.4}
+    # A mesh file (path relative to this config); scaled to fit [-1, 1] and set on the floor:
+    # teapot: {file: models/teapot.obj, rotate: [90, 0, 0]}
+  materials:
+    rubber: Rubber                # built-in node groups, by name in assets/materials
+    metal: MyMetal
+    glass: {principled: {transmission: 1.0, roughness: 0.0, ior: 1.45}}
+    plastic: {principled: {roughness: 0.3, coat: 1.0, coat_roughness: 0.03}}
+  colors:
+    gray: [87, 87, 87]
+    red: [173, 35, 35]
+    blue: [42, 75, 215]
+    green: [29, 105, 20]
+    orange: "#e8820c"             # quote hex colors in YAML (# starts a comment)
+    yellow: [255, 238, 51]
+
+render:
+  transmission_bounces: 6         # glass looks better with a few more bounces
+  max_bounces: 6
+
+constraints:
+  - exists: [{shape: torus}]      # every image shows at least one of the new shapes
+  - exists: [{shape: cone}]
+
+splits:
+  train: {images: 1000}
