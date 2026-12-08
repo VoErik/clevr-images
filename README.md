@@ -1,131 +1,377 @@
-# CLEVR-Hans
-Repository for the CLEVR-Hans3 and CLEVR-Hans7 data set introduced in 
-[Right for the Right Concept: Revising Neuro-Symbolic Concepts by Interacting with their 
-Explanations](https://arxiv.org/pdf/2011.12854.pdf) by Wolfgang Stammer, Patrick Schramowski, 
-Kristian Kersting, to be published at CVPR 2021.
+# clevr-images
 
-## General description
-Using the available framework of [CLEVR: A Diagnostic Dataset for
-Compositional Language and Elementary Visual Reasoning](https://cs.stanford.edu/people/jcjohns/clevr/) [[1]](#1), 
-we have created a confounded data set, which we refer to as the CLEVR-Hans data set. This data set consists of CLEVR 
-images divided into several classes. The membership of a class is based on combinations of objects’ attributes and 
-relations. Additionally, certain classes within the data set are confounded.  Thus, within the data set, consisting of 
-train, validation, and test splits, all train, and validation images of confounded classes will be confounded with a 
-specific attribute or combination of attributes.
+Generate [CLEVR](https://cs.stanford.edu/people/jcjohns/clevr/)-style images with current Blender (Cycles, GPU),
+with optional rules that constrain the scenes or define classes (e.g. CLEVR-Hans style confounded datasets).
 
-Each class is represented by 3000 training images, 750 validation images, and 750 test images. The training, validation,
-and test set splits contain 9000, 2250, and 2250 samples, respectively, for CLEVR-Hans3 and 21000, 5250, and 5250 
-samples for CLEVR-Hans7. The class distribution is balanced for all data splits.
+## Install
 
-For CLEVR-Hans classes for which class rules contain more than three objects, the number of objects to be placed per 
-scene was randomly chosen between the minimal required number of objects for that class and ten, rather than between 
-three and ten, as in the original CLEVR data set.
-
-Finally, the images were created such that the exact combinations of the class rules did not occur in images of other 
-classes. It is possible that a subset of objects from one class rule occur in an image of another class. However, it 
-is not possible that more than one complete class rule is contained in an image.
-
-## Download
-
-#### CLEVR-Hans3 (~ 2.4 GB):
+Blender is used as a Python module (`bpy`), whose wheels exist for **Python 3.13** (Blender ≥ 5.1) and
+**Python 3.11** (Blender 4.2–5.0).
 
 ```
-wget https://tudatalib.ulb.tu-darmstadt.de/bitstream/handle/tudatalib/2611/CLEVR-Hans3.zip
-unzip CLEVR-Hans3.zip
+uv venv --python 3.13
+uv pip install -e .
 ```
 
-#### CLEVR-Hans7 (~ 5.5 GB):
+Rendering needs only a GPU driver: Cycles picks OptiX, CUDA, HIP, oneAPI or Metal automatically and falls back to
+the CPU.
+
+## Usage
 
 ```
-wget https://tudatalib.ulb.tu-darmstadt.de/bitstream/handle/tudatalib/2618/CLEVR-Hans7.zip
-unzip CLEVR-Hans7.zip
+clevr-images generate configs/clevr.yaml --limit 10     # 10 images per split
+clevr-images generate configs/clevr.yaml                # full CLEVR-sized dataset (70k/15k/15k)
+clevr-images check configs/conditionals.yaml --show     # test rules without rendering (~1 ms/scene)
 ```
 
-## CLEVR-Hans3
+Options of `generate`: `-o DIR`, `--splits train,test`, `--limit N`, `--gpus 0,1,2,3` (default: all NVIDIA
+GPUs), `--workers N` (default: 2 per GPU), `--device cpu|optix|cuda|hip|...`, `--samples N`, `--width/--height`,
+`--seed`, `--overwrite`. Runs resume: existing images are skipped. Each image has its own seed, so the output does
+not depend on the number of workers.
 
-![CLEVR-Hans3 overview](./figures/CLEVR-Hans3.png)
+Configs:
 
-CLEVR-Hans3 contains three classes, of which two are confounded. Fig. 4 shows a schematic representation of this data 
-set. Images of the first class contain a large cube and large cylinder. The large cube has the color gray in every 
-image of the train and validation set. Within the test set, the color of the large cube is shuffled randomly. 
-Images of the second class contain a small sphere and small metal cube. The small sphere is made of metal in all 
-training and validation set images, however, can be made of either rubber or metal in the test set. Images of the 
-third class contain a large blue sphere and a small yellow sphere in all images of the data set. This class is not 
-confounded.
+| config | |
+|---|---|
+| `configs/clevr.yaml` | plain random CLEVR scenes, optional global constraints |
+| `configs/conditionals.yaml` | example classes defined with conditional rules |
+| `configs/clevr_hans3.yaml`, `configs/clevr_hans7.yaml` | [CLEVR-Hans](https://arxiv.org/abs/2011.12854) (confounded train/val) |
+| `configs/nhm3.yaml` | confounded classes with an inverted confounder at test time |
 
-## CLEVR-Hans7
+## Writing a config
 
-![CLEVR-Hans7 overview](./figures/CLEVR-Hans7.png)
+A config is a YAML (or JSON) file. Everything except `splits` is optional; a minimal config is
 
-The first, second, and seventh class rules of CLEVR-Hans7 correspond to classes one, two, and three of CLEVR-Hans3. 
-Images of the third class of CLEVR-Hans7 contain a small cyan object in front of two red objects. 
-The cyanobject is a small cube in all images of the training and validation set, yet it can be any shape and size 
-within the test set. Images of the fourth class contain at least five small objects. One of these must be green, one 
-brown, and one purple. There are no constraints on the remaining small objects. This class is not confounded. 
-Images of class five consist of two rules. There are three spheres present in the left half of the image 
-(class rule 5a), or there are three spheres present in the left half of the image and three metal cylinders in the right 
-half of the image (class rule 5b). Within all data splits, including the test split, class rule5a occurs 90 % of the 
-time and class rule 5b 10% of the time. The class rule of the sixth class is contained in class rule 5b, namely three 
-metal cylinders in the right half of the image. This is the same for all splits.
+```yaml
+splits:
+  train: {images: 100}
+```
 
-## Instructions for generating CLEVR-Hans
+which renders 100 random CLEVR scenes with default settings to `output/clevr/`. Check a config without rendering
+with `clevr-images check my.yaml --show`; it reports errors with the exact location (e.g.
+`classes[0].rule.exists.cube.color: unknown color 'pink'`) and shows what rejects scenes.
 
-The file ```clevr-hans-dataset-gen/image_generation/run_scripts/run_conf_3.sh``` contains the bash script to 
-generate CLEVR-Hans3 images as specified by the in-script parameters. 
+### Top-level keys
 
-Important: the class rules are in two separate 
-.json files for the non-confounded test set and confounded validation and train set. 
+| key | default | meaning |
+|---|---|---|
+| `name` | `clevr` | stored in the output's `info` |
+| `seed` | `0` | base seed; every image derives its own seed from it (also `--seed`) |
+| `output_dir` | `output/<name>` in the current directory | where to write; relative paths are relative to the config file (also `-o`) |
+| `filename_prefix` | `CLEVR` | prefix of image, scene and merged file names |
+| `splits` | `train: {images: 10}` | which splits to render and how many images, see [Splits](#splits) |
+| `scene` | | object placement, see [Scene settings](#scene-settings) |
+| `render` | | image and Cycles settings, see [Render settings](#render-settings) |
+| `constraints` | `[]` | rules that hold in every image, see [Rules](#rules) |
+| `classes` | `[]` | labeled classes, see [Classes](#classes) |
+| `properties` | built-in | JSON file defining shapes, colors, materials, sizes, see [Custom objects](#custom-colors-sizes-shapes) |
+| `assets` | built-in | directory with `base_scene.blend`, `shapes/` and `materials/` |
 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_ConfClasses_3.json``` and 
+### Splits
 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_GTClasses_3.json``` 
+```yaml
+splits:
+  train: {images: 70000}
+  val: {images: 15000}
+  test: {images: 15000}
+```
 
-show examples of how to specify these
-for CLEVR-Hans3 
+Split names are free. `images` is the number of images, or the number per class if the config has `classes`.
+With classes, `variant` chooses which rule variant generates the images (see [Classes](#classes)): a name
+(`variant: confounded`), or a mix (`variant: {confounded: 0.9, gt: 0.1}`). The fractions are normalized; the first
+90% of each class's images use `confounded`, the rest `gt` (the ground-truth rule, the default).
+`--splits train,val` renders only some splits; `--limit N` caps the images per split (and class) for quick tests.
 
-(```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_ConfClasses_7.json``` and
- 
-```clevr-hans-dataset-gen/image_generation/data/Clevr_Hans_GTClasses_7.json``` 
+### Scene settings
 
-for the more complicated rules of 
-CLEVR-Hans7).
+```yaml
+scene:
+  min_objects: 3          # objects per scene, uniformly between min and max
+  max_objects: 10         # a class rule that requires more objects than this is an error
+  min_dist: 0.25          # minimum gap between objects
+  margin: 0.4             # minimum distance along left/right and front/behind between any two objects,
+                          # so that spatial relations are unambiguous (set 0 to allow overlap in these axes)
+  area: 3.0               # objects are placed in [-3, 3] x [-3, 3] on the ground
+  relation_eps: 0.2       # "a left of b" needs a to be at least this much further left
+  camera_jitter: 0.5      # random offset of the camera per image (0 = fixed camera)
+  key_light_jitter: 1.0   # same for the three lights
+  fill_light_jitter: 1.0
+  back_light_jitter: 1.0
+  max_retries: 100        # tries per object before restarting the scene
+  max_scene_attempts: 5000  # restarts before giving up with an error
+```
 
-In order to generate your own dataset, please create your own .json files based on the mentioned examples and specify 
-the locations of the .json files at the correct parameter name in 
+Object sizes are `large` (radius 0.7) and `small` (0.35), placed within `[-area, area]²`, so many large objects
+with a big `margin` may not fit: lower `max_objects`, `margin` or `min_dist` if `check` reports many
+"too close" restarts.
 
-```clevr-hans-dataset-gen/image_generation/run_scripts/run_conf_3.sh```. 
+### Render settings
 
-We suggest renaming the files from conf_3 
-to your own specification needs.   
+```yaml
+render:
+  width: 480
+  height: 320
+  device: auto            # auto (best GPU, else CPU), gpu, cpu, optix, cuda, hip, oneapi, metal
+  samples: 64             # Cycles samples per pixel (also --samples)
+  adaptive_threshold: 0.02  # stop sampling converged pixels early; 0 = off
+  denoise: true
+  denoiser: auto          # auto (OptiX on OptiX devices, else OpenImageDenoise), openimagedenoise, optix
+  max_bounces: 4          # light bounces; more = slightly more realistic, slower
+  diffuse_bounces: 2
+  glossy_bounces: 4
+  caustics: false
+  color_mode: RGB         # or RGBA
+  threads: 0              # CPU threads per worker (0 = automatic)
+  min_pixels_per_object: 200  # an object must show at least this many pixels (at 480x320; scaled with the
+                              # resolution), otherwise the scene is resampled
+```
 
-Then perform the following steps:
+For quick previews use e.g. `samples: 16`; for the original CLEVR look use
+`{samples: 512, denoise: false, max_bounces: 12, caustics: true}` (about 7x slower).
 
-1. ```cd clevr-hans-dataset-gen/docker/```
-2. ```docker build -t clevr_hans -f Dockerfile .```
-3. ```docker run -it -v /localpathto/clevr-hans-dataset-gen:/home/workspace/clevr-hans-dataset-gen --name clevr_hans --entrypoint='/bin/bash' --user $(id -u):$(id -g) clevr_hans```
-4. ```cd ../home/workspace/clevr-hans-dataset-gen/image_generation/```
-5. ```./run_scripts/run_conf_3.sh```
+### Rules
 
-The default output location is ```clevr-hans-dataset-gen/output/``` and is specified in the run shell script.
+Rules describe what a scene must contain. They are used in `constraints` (must hold in every image) and as class
+rules. A rule is a mapping with one of the keys below; rules can be nested to any depth.
 
-### Note:
+**Patterns.** Most rules refer to objects through a *pattern*, a mapping of attributes:
 
-Due to compatibility issues with the original CLEVR Blender script and nvidia versions we reverted to creating the 
-images on the CPU in parallel processes. This is obviously a sub-optimal hack was the quickest fix. 
-Feel free to optimise. 
+```yaml
+{shape: cube, size: large}                 # a large cube of any color and material
+{color: [red, blue]}                       # red or blue
+{material: {not: metal}}                   # anything but metal
+{color: {not: [gray, brown]}}
+{shape: sphere, region: left}              # a sphere in the left half of the image
+{region: front left}                       # the front-left quarter
+{}                                         # any object
+```
 
-## References
-<a id="1">[1]</a> 
-Johnson, J., Hariharan, B., Van Der Maaten, L., Fei-Fei, L., Lawrence Zitnick, C., & Girshick, R. (2017). 
-Clevr: A diagnostic dataset for compositional language and elementary visual reasoning. 
-In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (pp. 2901-2910).
+| attribute | values (built-in) |
+|---|---|
+| `shape` | `cube`, `sphere`, `cylinder` |
+| `size` | `large`, `small` |
+| `color` | `gray`, `red`, `blue`, `green`, `brown`, `purple`, `cyan`, `yellow` |
+| `material` | `rubber`, `metal` |
+| `region` | `left`, `right`, `front`, `behind`, or combined: `front left`, `behind right`, ... |
 
-## Citation
-If you find this dataset useful in your research, please consider citing:
+Regions and relations are as seen from the camera: `front` is closer to the camera, `left` is the left side of
+the image. A missing attribute, `""` or `"*"` means "any".
 
-> @article{stammer2020right,
-  title={Right for the Right Concept: Revising Neuro-Symbolic Concepts by Interacting with their Explanations},
-  author={Stammer, Wolfgang and Schramowski, Patrick and Kersting, Kristian},
-  journal={arXiv preprint arXiv:2011.12854},
-  year={2020}
+**`exists`**: there are *distinct* objects matching the patterns. Name them to relate them with `where`:
+
+```yaml
+exists:
+  cyan: {color: cyan}
+  red1: {color: red}
+  red2: {color: red}
+where:
+  - [cyan, front, red1]          # the cyan object is in front of red1
+  - [cyan, front, red2]
+```
+
+Spatial relations: `left`, `right`, `front`, `behind` (`[a, left, b]`: a is left of b). Attribute relations:
+`same_shape`, `same_size`, `same_color`, `same_material` and `different_...`, e.g.
+`[a, same_color, b]`. Without names, use a list and refer to objects by index:
+`exists: [{color: red}, {shape: cube}]` with `where: [[0, left, 1]]`.
+
+**`count`**: how many objects match a pattern.
+
+```yaml
+count: {material: metal}
+max: 2                           # also: min: N, exactly: N, or min and max together
+```
+
+`count: {}` counts all objects.
+
+**`forall` / `then`**: every object matching the first pattern also matches the second. Useful for "if an object
+is X, it must be Y":
+
+```yaml
+forall: {color: red}
+then: {shape: cube}              # every red object is a cube (also true if there is no red object)
+```
+
+**`none`**: no object matches: `none: {shape: cylinder, size: large}`.
+
+**`all`, `any`, `not`**: logic. A plain list is short for `all`.
+
+```yaml
+all:
+  - exists: [{color: red}]
+  - none: {color: blue}
+```
+```yaml
+any:                             # at least one alternative holds
+  - exists: [{shape: sphere, region: left}]
+  - count: {shape: cube}
+    min: 3
+weights: [0.7, 0.3]              # optional: how often each alternative is *generated* (does not change the meaning)
+```
+```yaml
+not:
+  exists: {a: {shape: cube}, b: {shape: cube}}
+  where: [[a, same_color, b]]    # no two cubes share a color
+```
+
+**`if` / `then` / `else`**: conditionals between rules.
+
+```yaml
+if:
+  exists: [{shape: sphere, size: large}]
+then:                            # if there is a large sphere, a cube is to its left ...
+  exists: {cube: {shape: cube}, sphere: {shape: sphere, size: large}}
+  where: [[cube, left, sphere]]
+else:                            # ... otherwise there are at least two cylinders (else is optional)
+  count: {shape: cylinder}
+  min: 2
+```
+
+Note that variables are local to one `exists`: in the example, the sphere in `then` is *some* large sphere, not
+necessarily the one found by `if`.
+
+**How rules are satisfied.** The generator first places the objects that `exists` and `count` (minimum) require,
+picking an `any` alternative according to its `weights`. It then adds random objects up to the sampled object
+count. `forall`, `none`, `not exists` and maximum counts are checked after every object, and only that object is
+resampled. Everything else (`if`, `not` of mixed rules, ...) is checked when the scene is complete, and the scene is
+resampled if it fails. Sampling takes about 1 ms per attempt, so this is cheap unless a condition is very rare:
+`check` shows the rejection counts. Two tips:
+
+- To make a rare situation common, require it with `exists`/`count` rather than relying on chance. For example, to
+  get the `then` branch of an `if` most of the time, write
+  `any: [{all: [IF, THEN]}, {all: [{not: IF}, ELSE]}]` with `weights: [0.8, 0.2]`.
+- Rules that can never hold (e.g. `exists: [{color: red}]` together with `none: {color: red}`) end with an error
+  after `max_scene_attempts`. Run `check` to find them before rendering.
+
+### Classes
+
+With `classes`, every image belongs to one class, and the class id is stored in the scene files.
+
+```yaml
+classes:
+  - name: large_cube_and_large_cylinder   # optional (default class_0, class_1, ...)
+    description: free text, ignored
+    rule:                                 # ground truth: this defines the class
+      exists:
+        cube: {shape: cube, size: large}
+        cylinder: {shape: cylinder, size: large}
+    variants:                             # optional alternative rules for generating images
+      confounded:
+        exists:
+          cube: {shape: cube, size: large, color: gray}
+          cylinder: {shape: cylinder, size: large}
+  - name: small_spheres
+    rule:
+      count: {shape: sphere, size: small}
+      min: 2
+```
+
+Every image of a class satisfies its class `rule`, the variant it was generated from, and the global
+`constraints`. It does **not** satisfy the `rule` of any other class, so the label is unambiguous. The exception
+is a class whose rule is implied by the objects the rule requires: e.g. if class A is "three spheres and three
+cylinders" and class B is "three cylinders", images of A necessarily contain B. This is detected automatically,
+and the scene file lists such classes in `generation.exempt_classes`.
+
+**Variants** generate images that follow a stricter (or different) rule than the ground truth. This is how
+confounded datasets are made: the training split uses `variant: confounded`, where the large cube is always gray,
+while the test split uses the ground truth (`gt`), where it can have any color. A class without the requested
+variant uses its ground-truth rule. A variant should imply the ground-truth rule; otherwise no image can satisfy
+both and generation fails.
+
+YAML anchors avoid repeating patterns:
+
+```yaml
+rule:
+  exists: &spheres_left
+    s1: {shape: sphere, region: left}
+    s2: {shape: sphere, region: left}
+variants:
+  confounded:
+    exists:
+      <<: *spheres_left
+      c1: {shape: cylinder, material: metal}
+```
+
+### Custom colors, sizes, shapes
+
+`properties` points to a JSON file like `src/clevr_images/assets/properties.json`:
+
+```json
+{
+  "shapes": {"cube": "SmoothCube_v2", "sphere": "Sphere", "cylinder": "SmoothCylinder"},
+  "colors": {"gray": [87, 87, 87], "red": [173, 35, 35], "orange": [230, 120, 20]},
+  "materials": {"rubber": "Rubber", "metal": "MyMetal"},
+  "sizes": {"large": 0.7, "small": 0.35}
 }
+```
+
+Only the listed values are used, so this also restricts the vocabulary (e.g. drop colors). Colors are RGB 0–255;
+sizes are object radii. New shapes or materials need a custom `assets` directory with the same layout as
+`src/clevr_images/assets`: `shapes/<file>.blend` containing an object `<file>` spanning `[-1, 1]` on each axis
+(centered at the origin; it is scaled by the size), and `materials/<file>.blend` containing a node group `<file>` with a `Color` input.
+
+### A complete example
+
+```yaml
+name: metal-pairs
+seed: 1
+output_dir: ../output/metal_pairs
+scene: {min_objects: 4, max_objects: 8}
+render: {samples: 32}
+constraints:
+  - none: {color: gray}                    # no gray objects anywhere
+classes:
+  - name: same_color_metal_pair
+    rule:
+      - exists: {a: {material: metal}, b: {material: metal}}
+        where: [[a, same_color, b]]
+      - count: {material: metal}
+        exactly: 2
+  - name: no_metal
+    rule: {none: {material: metal}}
+splits:
+  train: {images: 1000}
+  test: {images: 200}
+```
+
+## Output
+
+```
+<output_dir>/<split>/images/CLEVR_<split>_000000.png      # with classes: <prefix>_classid_<c>_000000.png
+<output_dir>/<split>/scenes/CLEVR_<split>_000000.json     # one file per image
+<output_dir>/<split>/CLEVR_scenes_<split>.json            # all scenes of the split (shuffled)
+<output_dir>/logs/worker_<n>.log
+```
+
+Each scene has the CLEVR fields (`objects` with `shape`, `size`, `material`, `color`, `3d_coords`, `rotation`,
+`pixel_coords`; `relationships`; `directions`) plus, per object, `bbox` (projected), `visible_bbox`,
+`visible_pixels`, `mask` (COCO compressed RLE), `region` and `required`. With classes, there are also `class_id`,
+`class_name` and `variant`.
+
+## Speed
+
+Each worker keeps one Blender session with cached meshes and materials. A 1-sample "index" render gives the
+visibility check and instance masks. The final render uses 64 adaptive samples plus denoising, instead of the
+original CLEVR settings (512 samples, no denoising).
+
+On a 4-core CPU, one 480×320 image took 56.8 s with the original settings and 7.7 s with the defaults (PSNR
+48.6 dB, visually identical); 16 samples took 2.2 s. Building the scene plus the index render took about 0.4 s.
+GPU timings have not been measured yet; the progress line shows the time per image. For the original look, set
+`render: {samples: 512, denoise: false, max_bounces: 12, caustics: true}`.
+
+## Tests
+
+```
+uv pip install pytest && pytest
+```
+
+## Credits
+
+Scene assets (`src/clevr_images/assets`) are from
+[clevr-dataset-gen](https://github.com/facebookresearch/clevr-dataset-gen), BSD license (see `LICENSE-CLEVR` and
+`PATENTS-CLEVR` there).
+
+> Johnson, J., Hariharan, B., Van Der Maaten, L., Fei-Fei, L., Lawrence Zitnick, C., & Girshick, R. (2017).
+> CLEVR: A diagnostic dataset for compositional language and elementary visual reasoning. CVPR.
+
+> Stammer, W., Schramowski, P., & Kersting, K. (2021). Right for the Right Concept: Revising Neuro-Symbolic
+> Concepts by Interacting with their Explanations. CVPR.

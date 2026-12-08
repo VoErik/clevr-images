@@ -1,0 +1,33 @@
+# Plain CLEVR: random scenes with 3-10 objects, split sizes as in CLEVR v1.0.
+#
+#   clevr-images generate configs/clevr.yaml --limit 10    # 10 images per split
+#   clevr-images generate configs/clevr.yaml
+#
+# Without 'classes' every scene is random. 'constraints' (optional) must hold
+# in every image; see configs/conditionals.yaml for the rule syntax.
+
+name: CLEVR
+seed: 0
+output_dir: ../output/clevr
+
+scene:
+  min_objects: 3
+  max_objects: 10
+
+render:
+  width: 480
+  height: 320
+  samples: 64
+
+# constraints:
+#   - count: {material: metal}         # at most two metal objects
+#     max: 2
+#   - forall: {color: red}             # if an object is red, it is a cube
+#     then: {shape: cube}
+#   - if: {exists: [{shape: cylinder, size: large}]}
+#     then: {none: {shape: sphere, size: small}}
+
+splits:
+  train: {images: 70000}
+  val: {images: 15000}
+  test: {images: 15000}

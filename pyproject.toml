@@ -1,17 +1,31 @@
 [project]
-name = "clevr-hans"
-version = "0.1.0"
-description = "Add your description here"
+name = "clevr-images"
+version = "0.3.0"
+description = "GPU-accelerated CLEVR image generation with Blender, with a rule language for classes and constraints"
 readme = "README.md"
 authors = [
     { name = "Erik Voigt", email = "voigterik@outlook.de" }
 ]
-requires-python = ">=3.14"
-dependencies = []
+# bpy (Blender as a Python module) has wheels for Python 3.13 (Blender >= 5.1)
+# and Python 3.11 (Blender 4.2 - 5.0) only.
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+    "pyyaml>=6.0",
+    "bpy>=5.1; python_version == '3.13'",
+    "bpy>=4.2,<5.1; python_version == '3.11'",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
 
 [project.scripts]
-clevr-hans = "clevr_hans:main"
+clevr-images = "clevr_images:main"
 
 [build-system]
-requires = ["uv_build>=0.13.5,<0.14.0"]
+requires = ["uv_build>=0.8.0,<0.12.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
